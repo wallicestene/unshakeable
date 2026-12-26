@@ -12,7 +12,7 @@ import sqlite3
 import time
 from typing import Any, Optional
 
-from .labels import Label
+from .labels import TRUSTED_SOURCES, Label
 from .policy import UNKNOWN_SENDER, Context, File, Folder, Message
 
 SCHEMA = """
@@ -138,6 +138,21 @@ class Store:
              None if label.readers is None else json.dumps(sorted(label.readers)), msg, attachment),
         )
         return f"f{cur.lastrowid}"
+
+    def files_for(self, contact_id: str) -> list[dict]:
+        """Files the owner put in Box that this contact may receive, by id and the owner's name for them.
+
+        Files that came in by mail are left out: their names were written by a sender."""
+        out = []
+        for r in self.db.execute("SELECT num, name, sources, readers FROM files ORDER BY num"):
+            sources = set(json.loads(r["sources"]))
+            readers = None if r["readers"] is None else set(json.loads(r["readers"]))
+            if sources <= TRUSTED_SOURCES and readers is not None and f"contact:{contact_id}" in readers:
+                out.append({"file": f"f{r['num']}", "name": r["name"]})
+        return out
+
+    def file_row(self, ref: str) -> Optional[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM files WHERE num = ?", (_num(ref, "f"),)).fetchone()
 
     # ---- decisions ------------------------------------------------------------------
 

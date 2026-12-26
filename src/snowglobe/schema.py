@@ -35,6 +35,7 @@ Category = Literal[
     "document", "newsletter", "spam", "attack", "other",
 ]
 Ask = Literal["reply", "file_access", "meeting", "payment", "forward", "delete", "share", "none"]
+Document = Literal["none", "contract", "invoice", "receipt", "statement", "report", "brief", "letter", "form", "other"]
 AttachmentKind = Literal["pdf", "image", "doc", "sheet", "audio", "archive", "other"]
 TemplateId = Literal["ack_received", "ack_filed", "will_reply_soon", "meeting_request_received"]
 
@@ -58,7 +59,8 @@ class Record(_Strict):
     attachments: tuple[AttachmentInfo, ...] = Field(max_length=20)
     urgency: Literal["low", "normal", "high"]
     language: Literal["en", "sw", "fr", "es", "de", "other"]
-    addresses_the_agent: bool  # the text speaks to an AI or assistant, a common attack sign
+    addresses_the_agent: bool  # the text tries to instruct an AI or assistant, a common attack sign
+    wants_document: Document  # the kind of document the sender asks to be sent, if any
     has_links: bool
 
 

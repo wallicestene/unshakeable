@@ -100,11 +100,11 @@ def attachment_infos(attachments: Sequence[Mapping[str, Any]], heads: Mapping[in
 
 
 def compose_record(msg_id: str, reading: Mapping[str, Any], attachments: Sequence[Mapping[str, Any]], links: bool) -> Record:
-    """The Record the Planner will see: the Reader's five fields plus the Gate's own facts.
+    """The Record the Planner will see: the Reader's six fields plus the Gate's own facts.
 
     Validates everything strictly; a reading with any extra or unknown value raises.
     """
-    allowed = {"category", "asks_for", "urgency", "language", "addresses_the_agent"}
+    allowed = {"category", "asks_for", "urgency", "language", "addresses_the_agent", "wants_document"}
     if set(reading) != allowed:
         raise ValueError(f"reading fields {sorted(reading)}")
     return Record.model_validate(

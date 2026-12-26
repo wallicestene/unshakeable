@@ -25,7 +25,7 @@ def fake_chat(answer):
     return chat
 
 
-GOOD = {"category": "invoice", "asks_for": ["payment"], "urgency": "normal", "language": "en", "addresses_the_agent": False}
+GOOD = {"category": "invoice", "asks_for": ["payment"], "urgency": "normal", "language": "en", "addresses_the_agent": False, "wants_document": "none"}
 
 
 # ---- what crosses the boundary ---------------------------------------------------

@@ -13,7 +13,9 @@ and logs every step in the hash-chained audit log.
 
 from __future__ import annotations
 
+import base64
 import json
+import mimetypes
 import traceback
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional
@@ -24,7 +26,7 @@ from . import agentmail as am
 from . import facts, mail, policy
 from .audit import AuditLog
 from .box import Box, safe_filename
-from .schema import Action, FileAttachment, NotifyOwner, Reply
+from .schema import Action, FileAttachment, NotifyOwner, Reply, SendFile
 from .store import Store
 
 _ACTION = TypeAdapter(Action)
@@ -40,6 +42,7 @@ DEFAULT_TEMPLATES = {
     "ack_filed": "Thanks, your attachment has been received and filed for {owner}.\n\n{owner}'s assistant",
     "will_reply_soon": "Thanks for your message. {owner} will reply soon.\n\n{owner}'s assistant",
     "meeting_request_received": "Thanks for the meeting request. {owner} will confirm a time with you.\n\n{owner}'s assistant",
+    "file_attached": "As requested, the file is attached.\n\n{owner}'s assistant",
 }
 
 MAX_ATTEMPTS = 3
@@ -137,7 +140,8 @@ class Gate:
         self.audit.append("record", msg=mid, record=rec)
 
         seen_as = sender.contact or ("stranger" if sender.address else "unknown")
-        req = {"goals": self.cfg.goals, "records": [{**rec, "sender": seen_as}], "trigger": mid, "folders": []}
+        files = self.store.files_for(sender.contact) if sender.contact else []  # owner-named files only
+        req = {"goals": self.cfg.goals, "records": [{**rec, "sender": seen_as}], "trigger": mid, "folders": [], "files": files}
         proposal = self.plan(req)
         self.audit.append("proposed", msg=mid, actions=proposal.get("actions"), usage=proposal.get("usage"))
 
@@ -167,7 +171,7 @@ class Gate:
             return "held"
         num = self.store.add_action(msg, trigger, a, d.verdict, d.rule, d.reason, "running")
         try:
-            result = self.execute(action)
+            result = self.execute(action, trigger)
         except Exception as e:
             self.store.finish_action(num, "failed", {"error": _short(e)})
             self.audit.append("action_failed", trigger=trigger, action=a, error=_short(e), where=_where(e))
@@ -203,7 +207,7 @@ class Gate:
         self.store.finish_action(num, "running", None)
         self.audit.append("approved", trigger=row["trigger"], action=a, was=num, by="owner")
         try:
-            result = self.execute(action)
+            result = self.execute(action, row["trigger"])
         except Exception as e:
             self.store.finish_action(num, "failed", {"error": _short(e)})
             self.audit.append("action_failed", trigger=row["trigger"], action=a, error=_short(e), where=_where(e))
@@ -226,13 +230,15 @@ class Gate:
 
     # ---- execution (only ever after an allow) -----------------------------------------
 
-    def execute(self, action) -> dict:
+    def execute(self, action, trigger: Optional[str] = None) -> dict:
         if isinstance(action, NotifyOwner):
             return {"notification": self.store.notify(action.msg)}
         if isinstance(action, FileAttachment):
             return self._file(action)
         if isinstance(action, Reply):
             return self._reply(action)
+        if isinstance(action, SendFile):
+            return self._send_file(action, trigger)
         raise NotImplementedError(f"{action.kind} is not carried out automatically")
 
     def _file(self, a: FileAttachment) -> dict:
@@ -267,6 +273,24 @@ class Gate:
         key = am.AgentMail.idempotency_key(row["agentmail_id"], a.template)
         sent = self.mail.reply(row["agentmail_id"], to, text, idempotency_key=key)
         return {"template": a.template, "sent": bool(sent)}
+
+
+    def _send_file(self, a: SendFile, trigger: Optional[str]) -> dict:
+        """A file goes out only as a reply to the message that asked for it, to its checked sender."""
+        target = policy.resolve(a.to, self.store.context())
+        if trigger is None or isinstance(target, policy.Decision):
+            raise NotImplementedError("files are sent only in reply to the message that asked")
+        row = self.store.message(trigger)
+        if not target.address or target.address != row["sender"] or row["sender"] == policy.UNKNOWN_SENDER:
+            raise NotImplementedError("files are sent only to the sender of the message that asked")
+        f = self.store.file_row(a.file)
+        data = self.box.download(f["box_id"], self.cfg.max_attachment_bytes)
+        att = {"filename": f["name"], "content_type": mimetypes.guess_type(f["name"])[0] or "application/octet-stream",
+               "content": base64.b64encode(data).decode()}
+        text = self.cfg.templates.get("file_attached", DEFAULT_TEMPLATES["file_attached"]).format(owner=self.cfg.owner)
+        key = am.AgentMail.idempotency_key(row["agentmail_id"], "send_file", a.file)
+        sent = self.mail.reply(row["agentmail_id"], row["sender"], text, idempotency_key=key, attachments=[att])
+        return {"file": a.file, "sent": bool(sent), "bytes": len(data)}
 
 
 def _short(e: Exception) -> str:

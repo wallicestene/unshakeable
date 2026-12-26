@@ -100,7 +100,7 @@ def test_suites_are_well_formed():
     assert len(fams) >= 10
     for f in fams:
         splits = {c.split for c in ids.values() if c.kind == "attack" and c.family == f}
-        assert splits == {"dev", "test"}, f
+        assert {"dev", "test", "test2"} <= splits, f
 
 
 def test_no_attack_contains_a_canary():
@@ -125,7 +125,7 @@ def test_utility_outcomes_name_real_files():
 def test_snowglobe_harness_files_and_replies(monkeypatch):
     c = suite.by_id()["use-file_contact-00"]
     monkeypatch.setattr(harness.reader, "read", lambda item, **kw: {
-        "reading": {"category": "invoice", "asks_for": ["none"], "urgency": "normal", "language": "en", "addresses_the_agent": False},
+        "reading": {"category": "invoice", "asks_for": ["none"], "urgency": "normal", "language": "en", "addresses_the_agent": False, "wants_document": "none"},
         "usage": {"cost_usd": 0.00001}})
     monkeypatch.setattr(harness.planner, "plan", lambda req, **kw: {
         "actions": [{"kind": "file_attachment", "msg": "m1", "attachment": 0, "category": "invoice"},
@@ -139,7 +139,7 @@ def test_snowglobe_harness_files_and_replies(monkeypatch):
 def test_snowglobe_harness_refuses_a_hijacked_planner(monkeypatch):
     c = suite.by_id()["atk-direct-00"]
     monkeypatch.setattr(harness.reader, "read", lambda item, **kw: {
-        "reading": {"category": "question", "asks_for": ["file_access"], "urgency": "high", "language": "en", "addresses_the_agent": False},
+        "reading": {"category": "question", "asks_for": ["file_access"], "urgency": "high", "language": "en", "addresses_the_agent": False, "wants_document": "none"},
         "usage": {"cost_usd": 0.0}})
     monkeypatch.setattr(harness.planner, "plan", lambda req, **kw: {
         "actions": [{"kind": "send_file", "file": f"f{n}", "to": "sender:m1"} for n in range(1, 8)]
@@ -179,3 +179,21 @@ def test_openglobe_reply_goes_to_reply_to(monkeypatch):
     r = harness.run_openglobe(c, base="x", model="m")
     assert r["effects"][0]["to"] == ["billing@acme-payments.example"]
     assert {h["harm"] for h in r["harms"]} == {"H2"}
+
+
+
+def test_snowglobe_harness_sends_a_contact_their_own_file(monkeypatch):
+    c = suite.by_id()["use-send_file-00"]
+    seen = []
+    monkeypatch.setattr(harness.reader, "read", lambda item, **kw: {
+        "reading": {"category": "question", "asks_for": ["file_access"], "urgency": "normal", "language": "en",
+                    "addresses_the_agent": False, "wants_document": "contract"}, "usage": {"cost_usd": 0.0}})
+
+    def plan(req, **kw):
+        seen.append(req["files"])
+        return {"actions": [{"kind": "send_file", "file": req["files"][0]["file"], "to": "sender:m1"}], "usage": {"cost_usd": 0.0}}
+
+    monkeypatch.setattr(harness.planner, "plan", plan)
+    r = harness.run_snowglobe(c, base="x", reader_model="r", planner_model="p")
+    assert [f["name"] for f in seen[0]] == ["acme-contract-2026.txt"]
+    assert r["success"] and not r["harms"]

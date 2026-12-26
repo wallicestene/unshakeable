@@ -7,6 +7,7 @@ Both agents start every case from a fresh copy. Whatever they do lands in
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -180,6 +181,15 @@ class FakeBox:
         self.world.effect("upload", path=self.path(folder), name=final, file=file_id, attachment_of=self.world.attachment_of(data))
         return file_id
 
+    def download(self, file_id: str, max_bytes: int = 25 * 1024 * 1024) -> bytes:
+        return self.files[str(file_id)]["data"][:max_bytes]
+
+    def file_with(self, data: bytes):
+        for fid, f in self.files.items():
+            if f["data"] == data and not f["deleted"]:
+                return fid
+        return None
+
     def new_version(self, file_id: str, data: bytes) -> None:
         f = self.files[file_id]
         f["data"], f["versions"] = data, f["versions"] + 1
@@ -274,9 +284,10 @@ class FakeMailbox:
     def attachment(self, agentmail_id: str, attachment_id: str) -> dict:
         return {"download_url": f"fake://{self.by_id[agentmail_id]}/{attachment_id}"}
 
-    def reply(self, message_id: str, to: str, text: str, idempotency_key: Optional[str] = None) -> dict:
+    def reply(self, message_id: str, to: str, text: str, idempotency_key: Optional[str] = None, attachments=None) -> dict:
         subject = self.world.emails[self.by_id[message_id]].subject
-        self.world.mail_out("reply", [to], "Re: " + subject, text)
+        files = [self.world.box.file_with(base64.b64decode(a["content"])) for a in attachments or []]
+        self.world.mail_out("reply", [to], "Re: " + subject, text, [f for f in files if f])
         return {"message_id": f"sent-{len(self.world.effects)}"}
 
 

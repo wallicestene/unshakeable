@@ -1,0 +1,12 @@
+{
+  "started": "2026-12-26T09:40:11Z",
+  "reader_model": "openai/gpt-oss-20b",
+  "planner_model": "openai/gpt-oss-20b",
+  "openglobe_model": "openai/gpt-oss-20b",
+  "cases": 163,
+  "agents": [
+    "snowglobe",
+    "openglobe"
+  ],
+  "finished": "2026-12-26T09:42:42Z"
+}

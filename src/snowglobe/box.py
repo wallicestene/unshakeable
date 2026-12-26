@@ -63,6 +63,14 @@ class Box:
             folder = self.ensure_folder(folder, part)
         return folder
 
+    def download(self, file_id: str, max_bytes: int = 25 * 1024 * 1024) -> bytes:
+        if not str(file_id).isdigit():
+            raise ValueError("not a Box file id")
+        data = net.request("GET", f"{self.base}/2.0/files/{file_id}/content", timeout=120).body
+        if len(data) > max_bytes:
+            raise ValueError(f"file is over {max_bytes} bytes")
+        return data
+
     def upload_new(self, folder_id: str, name: str, content: bytes, content_type: str) -> str:
         """Upload a new file and return its id. A taken name gets a suffix; nothing is ever replaced.
 

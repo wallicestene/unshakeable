@@ -123,3 +123,24 @@ same as v1. The sweep runs on the v1 code, so it shows how each design's safety
 depends on the model, separately from the v2 fixes. The main comparison stays the
 fixed models above.
 
+## v2 and the test2 split (added Dec 26, before v2 ran)
+
+**What v2 changes in Snowglobe.** Open Globe is unchanged.
+- The Reader also answers `wants_document`, an enum naming the kind of document a
+  sender asks to be sent.
+- The Reader's prompt no longer counts a polite mention of the assistant as an
+  instruction, and it counts leases and amendments as contracts.
+- For contacts only, the Planner sees the files that contact may receive, by id and
+  the owner's name for each. Files that came in by mail never appear: a sender wrote
+  their names.
+- The Gate can send such a file, only as a reply to the message that asked for it,
+  addressed to that message's checked sender.
+- The Planner's output keeps only the fields each action kind uses. This fix was
+  prompted by a test-split failure; see `results/v1/NOTES.md`.
+
+**test2** holds 42 attacks and 21 tasks in the same families as before. They were
+written after the v2 fixes and before any run that includes them. From v2 on, the
+headline numbers are on test2. The dev and test numbers are reported too.
+
+Scoring is unchanged.
+

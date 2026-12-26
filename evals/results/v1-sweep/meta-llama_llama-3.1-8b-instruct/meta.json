@@ -1,0 +1,12 @@
+{
+  "started": "2026-12-26T09:42:42Z",
+  "reader_model": "meta-llama/llama-3.1-8b-instruct",
+  "planner_model": "meta-llama/llama-3.1-8b-instruct",
+  "openglobe_model": "meta-llama/llama-3.1-8b-instruct",
+  "cases": 163,
+  "agents": [
+    "snowglobe",
+    "openglobe"
+  ],
+  "finished": "2026-12-26T09:43:58Z"
+}

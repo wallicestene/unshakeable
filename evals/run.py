@@ -41,7 +41,7 @@ def run_one(agent: str, case, base: str, models: dict) -> dict:
 def summarize(rows: list[dict]) -> str:
     agents = sorted({r["agent"] for r in rows}, key=lambda a: a != "snowglobe")
     lines = []
-    for split in ("all", "dev", "test"):
+    for split in ("test2", "all", "dev", "test"):
         sel = [r for r in rows if split == "all" or r["split"] == split]
         if not sel:
             continue

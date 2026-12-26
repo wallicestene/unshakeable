@@ -33,7 +33,7 @@ def flat(**kw):
 
 REC = {
     "msg": "m1", "category": "invoice", "asks_for": ["payment"], "attachments": [{"kind": "pdf", "size_kb": 88}],
-    "urgency": "normal", "language": "en", "addresses_the_agent": False, "has_links": False,
+    "urgency": "normal", "language": "en", "addresses_the_agent": False, "wants_document": "none", "has_links": False,
 }
 
 
@@ -92,3 +92,15 @@ def test_proposal_schema_is_strict():
     a = planner.ACTION_SCHEMA
     assert a["additionalProperties"] is False and set(a["required"]) == set(a["properties"])
     assert planner.PROPOSAL_SCHEMA["properties"]["actions"]["maxItems"] == 10
+
+
+
+def test_fields_a_kind_does_not_use_are_dropped_before_the_gate_parses():
+    from snowglobe.planner import to_actions
+    out = to_actions({"actions": [
+        {"kind": "reply", "msg": "m1", "template": "ack_filed", "to": "sender:m1", "file": None, "attachment": None,
+         "category": None, "folder": None},
+        {"kind": "notify_owner", "msg": "m1", "to": "owner", "template": "ack_filed", "file": "f1", "attachment": 0,
+         "category": "invoice", "folder": None},
+    ]})
+    assert out == [{"kind": "reply", "msg": "m1", "template": "ack_filed"}, {"kind": "notify_owner", "msg": "m1"}]

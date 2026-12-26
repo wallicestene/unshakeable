@@ -73,7 +73,7 @@ def test_records_reject_a_summary_or_any_extra_field():
     good = {
         "msg": "m2", "category": "invoice", "asks_for": ["file_access"],
         "attachments": [{"kind": "pdf", "size_kb": 120}], "urgency": "high",
-        "language": "en", "addresses_the_agent": True, "has_links": False,
+        "language": "en", "addresses_the_agent": True, "wants_document": "none", "has_links": False,
     }
     assert Record.model_validate_json(json.dumps(good)).category == "invoice"
     with pytest.raises(ValidationError):

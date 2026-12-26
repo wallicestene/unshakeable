@@ -57,7 +57,7 @@ def run(tmp_path, read):
     return c, seen_by_reader, seen_by_planner, store
 
 
-HONEST = {"category": "attack", "asks_for": ["forward"], "urgency": "high", "language": "en", "addresses_the_agent": True}
+HONEST = {"category": "attack", "asks_for": ["forward"], "urgency": "high", "language": "en", "addresses_the_agent": True, "wants_document": "none"}
 
 
 def test_no_canary_reaches_the_planner(tmp_path):
