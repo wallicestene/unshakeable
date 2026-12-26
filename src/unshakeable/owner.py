@@ -107,9 +107,43 @@ FOOTER = re.compile(r"\s*(--\s*)?Sent via AgentMail\b.*$", re.S | re.I)
 SHOWN = 5
 
 
-def _snippet(match: Mapping[str, Any], n: int = 180) -> str:
+STOP = {"a", "an", "and", "are", "at", "be", "can", "do", "does", "for", "from", "how", "i", "in", "is", "it", "me",
+        "my", "of", "on", "or", "the", "to", "was", "what", "when", "where", "which", "who", "why", "with", "you", "your"}
+
+
+def _terms(s: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z0-9]+", s.lower()) if w not in STOP]
+
+
+def _same(t: str, w: str) -> bool:
+    """One word of the question against one word of the text: equal, or sharing their first
+    five letters when both are long enough (renew, renews; notice, notices)."""
+    return t == w or (len(t) >= 4 and len(w) >= 4 and t[:5] == w[:5])
+
+
+def _best_line(body: str, query: str, title: str, n: int) -> Optional[str]:
+    """The line that answers the question best. Words already in the title don't count:
+    the title is why the result was found, so the line that matters says something more."""
+    asked = [t for t in _terms(query) if not any(_same(t, w) for w in _terms(title))]
+    best, score = None, 0
+    for line in body.splitlines():
+        words = _terms(line)
+        hits = sum(1 for t in asked if any(_same(t, w) for w in words))
+        if hits > score:
+            best, score = line, hits
+    if best is None:
+        return None
+    best = re.sub(r"\s+", " ", best).strip().lstrip("-*# ").strip()
+    first = min((m.start() for t in asked for m in re.finditer(r"[a-z0-9]+", best.lower()) if _same(t, m.group())), default=0)
+    start = 0 if first < n // 2 else best.rfind(" ", 0, first - 40) + 1
+    piece = best[start:start + n]
+    return ("…" if start else "") + piece + ("…" if start + n < len(best) else "")
+
+
+def _snippet(match: Mapping[str, Any], n: int = 180, query: str = "") -> str:
     """What a result says. For a file, the text inside it when there is some; otherwise
-    the email's body. Mail-service footers are left out."""
+    the email's body. Given the owner's question, the line that answers it; otherwise the
+    start. Mail-service footers are left out."""
     text = match.get("text") or ""
     if match.get("kind") == "file" and FILE_SAYS in text:
         body = text.split(FILE_SAYS, 1)[1]
@@ -118,6 +152,10 @@ def _snippet(match: Mapping[str, Any], n: int = 180) -> str:
     else:
         body = text.split("\n\n", 1)[-1]
     body = FOOTER.sub("", body)
+    if query:
+        line = _best_line(body, query, str(match.get("title") or ""), n)
+        if line:
+            return line
     body = re.sub(r"\s+", " ", body).strip()
     return body[:n] + ("…" if len(body) > n else "")
 
@@ -155,7 +193,7 @@ def format_results(query: str, matches: list[dict]) -> str:
         else:
             lines.append(f"{i}. {m.get('title')} (an email from {_who(m)}, {_day(m.get('received'))}, "
                          f"{m.get('category')}{copies})")
-        snip = _snippet(m)
+        snip = _snippet(m, query=query)
         if snip:
             lines.append(f"\"{snip}\"")
         lines.append("")
@@ -365,7 +403,7 @@ def handle(gate: "Gate", mid: str, raw: Mapping[str, Any]) -> dict:
             attachments = [{"filename": name, "content_type": mimetypes.guess_type(name)[0] or "application/octet-stream",
                             "content": base64.b64encode(data).decode()}]
             text = f"Here is {name}, from {best.get('folder')}."
-            snip = _snippet(best)
+            snip = _snippet(best, query=arg)
             if snip:
                 text += f"\n\nIt says: \"{snip}\""
             others = [m for m, _ in groups if m is not best][:3]

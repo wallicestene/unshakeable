@@ -697,3 +697,39 @@ def test_send_me_forgets_a_library_file_deleted_in_box(tmp_path):
     gate.poll()
     assert store.library() == [] and mem.forgotten == ["lib:701"]
     assert "deleted there" in m.replies[-1]["text"]
+
+
+# ---- quoting the line that answers ---------------------------------------------------------
+
+LEASE_DOC = {"_id": "lib:3", "kind": "file", "source": "library", "title": "Lease agreement 2026 (demo).md",
+             "text": "Lease agreement 2026 (demo).md\nlease agreement 2026 demo\nIn Unshakeable/Library/Home\nChanged 26 Dec 2026"
+                     "\n\nThe file says:\n# Lease agreement 2026 (demo)\n\n- Rent: KES 45,000 a month, due on the 5th\n"
+                     "- Notice period: two months' written notice from either side\n- Deposit: KES 90,000"}
+CAR_DOC = {"_id": "lib:4", "kind": "file", "source": "library", "title": "Car insurance 2027 (demo).txt",
+           "text": "Car insurance 2027 (demo).txt\n\nThe file says:\nCar insurance 2027 (demo)\nInsurer: Demo Insurance Co\n"
+                   "Renews on: 15 March 2027\nPremium: KES 38,500 a year"}
+
+
+def test_a_result_quotes_the_line_that_answers_the_question():
+    assert owner._snippet(LEASE_DOC, query="notice period") == "Notice period: two months' written notice from either side"
+    assert owner._snippet(LEASE_DOC, query="how much is the rent") == "Rent: KES 45,000 a month, due on the 5th"
+
+
+def test_words_already_in_the_title_dont_pick_the_line():
+    assert owner._snippet(CAR_DOC, query="when does my car insurance renew") == "Renews on: 15 March 2027"
+
+
+def test_no_matching_line_falls_back_to_the_start():
+    assert owner._snippet(CAR_DOC, query="zebra").startswith("Car insurance 2027 (demo) Insurer:")
+
+
+def test_a_long_line_is_quoted_around_the_match():
+    long = {"kind": "email", "title": "Hello", "text": "Hello\n\n" + "word " * 80 + "the deposit is KES 90,000 " + "tail " * 40}
+    snip = owner._snippet(long, query="deposit")
+    assert snip.startswith("…") and "the deposit is KES 90,000" in snip and len(snip) <= 182
+
+
+def test_find_quotes_the_answering_line_in_the_reply(tmp_path):
+    gate, store, m, *_ = make(tmp_path, [from_owner("find notice period")], memory=FakeMemory([LEASE_DOC]))
+    gate.poll()
+    assert '"Notice period: two months\' written notice from either side"' in m.replies[-1]["text"]
