@@ -9,11 +9,15 @@ For each new email it:
   6. parses every proposed action strictly and runs it through the policy,
   7. carries out what the policy allows, holds what needs approval, and refuses the rest,
 and logs every step in the hash-chained audit log.
+
+A held draft reply is written then, in a second throwaway fork, and sent only after the
+owner has read it (policy R7).
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import mimetypes
 import traceback
@@ -23,10 +27,10 @@ from typing import Any, Callable, Mapping, Optional
 from pydantic import TypeAdapter, ValidationError
 
 from . import agentmail as am
-from . import facts, mail, policy
+from . import drafts, facts, mail, policy
 from .audit import AuditLog
 from .box import Box, safe_filename
-from .schema import Action, FileAttachment, NotifyOwner, Reply, SendFile
+from .schema import Action, DraftReply, FileAttachment, NotifyOwner, Reply, SendFile
 from .store import Store
 
 _ACTION = TypeAdapter(Action)
@@ -72,9 +76,11 @@ class Gate:
         plan: Plan,
         audit: AuditLog,
         download: Callable[[str, int], bytes] = am.download,
+        draft: Optional[Callable[[str, dict], dict]] = None,
     ):
         self.cfg, self.store, self.mail, self.box = cfg, store, mailbox, box
         self.read, self.plan, self.audit, self.download = read, plan, audit, download
+        self.draft = draft  # writes a draft reply in a fresh Reader fork; None: the owner writes it
 
     # ---- intake ---------------------------------------------------------------------
 
@@ -121,14 +127,20 @@ class Gate:
                 self.mail.mark_seen(agentmail_id)
         return mid
 
-    def _handle(self, mid: str, raw: dict, sender: mail.Sender) -> None:
+    @staticmethod
+    def _item(raw: Mapping[str, Any]) -> dict:
+        """What a Reader fork is given: the subject, the text and the attachment names. Nothing else."""
         atts = raw.get("attachments") or []
-        text = am.text_of(raw)
-        item = {
+        return {
             "subject": raw.get("subject") or "",
-            "text": text,
+            "text": am.text_of(raw),
             "attachments": [{"filename": a.get("filename"), "content_type": a.get("content_type")} for a in atts],
         }
+
+    def _handle(self, mid: str, raw: dict, sender: mail.Sender) -> None:
+        atts = raw.get("attachments") or []
+        item = self._item(raw)
+        text = item["text"]
         out = self.read(mid, item)
         self.audit.append("read", msg=mid, reading=out.get("reading"), usage=out.get("usage"), fork=out.get("fork"))
 
@@ -167,8 +179,10 @@ class Gate:
             self.audit.append("refused", trigger=trigger, action=a, rule=d.rule, why=d.reason)
             return "refused"
         if d.verdict == "approve":
-            self.store.add_action(msg, trigger, a, d.verdict, d.rule, d.reason, "awaiting_approval")
+            num = self.store.add_action(msg, trigger, a, d.verdict, d.rule, d.reason, "awaiting_approval")
             self.audit.append("held", trigger=trigger, action=a, rule=d.rule, why=d.reason)
+            if isinstance(action, DraftReply):
+                self._write_draft(num, action.msg)
             return "held"
         num = self.store.add_action(msg, trigger, a, d.verdict, d.rule, d.reason, "running")
         try:
@@ -194,9 +208,31 @@ class Gate:
 
     # ---- the owner's decisions on held actions ------------------------------------------
 
-    def approve(self, num: int) -> str:
+    def _write_draft(self, num: int, mid: str) -> None:
+        """Have a fresh Reader fork draft the reply, and keep it for the owner with its flags."""
+        row = self.store.message(mid)
+        item = {**self._item(json.loads(row["raw"])), "owner": self.cfg.owner}
+        text, error, usage = "", None, None
+        if self.draft is None:
+            error = "no drafter configured: write the reply yourself"
+        else:
+            try:
+                out = self.draft(mid, item)
+                text, usage = drafts.clean(out.get("draft")), out.get("usage")
+                if not text:
+                    error = "the drafter returned nothing: write the reply yourself"
+            except Exception as e:  # a failed draft leaves the owner an empty box to write in
+                error = f"drafting failed ({_short(e)}): write the reply yourself"
+        flags = drafts.flags(text, item["text"]) if text else []
+        self.store.set_draft(num, text, flags, error)
+        self.audit.append("drafted", msg=mid, was=num, chars=len(text), sha256=_sha(text), flags=flags, error=error, usage=usage)
+
+    def approve(self, num: int, text: Optional[str] = None) -> str:
         """The owner approves a held action. The policy is checked again first: an action
-        that would now be refused stays refused, and nothing refused can be approved."""
+        that would now be refused stays refused, and nothing refused can be approved.
+
+        For a draft reply, `text` is what the owner chose to send: the draft as written, or
+        their edit of it. Without it, the stored draft is sent."""
         row = self._held(num)
         action = _ACTION.validate_json(row["action"])
         d = policy.check(action, self.store.context(), trigger=row["trigger"])
@@ -205,10 +241,19 @@ class Gate:
             self.store.finish_action(num, "refused", {"why": d.reason})
             self.audit.append("refused", trigger=row["trigger"], action=a, rule=d.rule, why=d.reason, was=num)
             return "refused"
+        final = None
+        if isinstance(action, DraftReply):
+            stored = self.store.draft(num)
+            written = stored["text"] if stored else ""
+            final = drafts.clean(written if text is None else text, drafts.MAX_OWNER_CHARS)
+            if not final:
+                raise ValueError("there is no text to send: write the reply first")
+            edited = final != drafts.clean(written, drafts.MAX_OWNER_CHARS)
         self.store.finish_action(num, "running", None)
-        self.audit.append("approved", trigger=row["trigger"], action=a, was=num, by="owner")
+        extra = {} if final is None else {"sha256": _sha(final), "edited": edited, "chars": len(final)}
+        self.audit.append("approved", trigger=row["trigger"], action=a, was=num, by="owner", **extra)
         try:
-            result = self.execute(action, row["trigger"])
+            result = self._send_draft(action, final) if final is not None else self.execute(action, row["trigger"])
         except Exception as e:
             self.store.finish_action(num, "failed", {"error": _short(e)})
             self.audit.append("action_failed", trigger=row["trigger"], action=a, error=_short(e), where=_where(e))
@@ -240,7 +285,17 @@ class Gate:
             return self._reply(action)
         if isinstance(action, SendFile):
             return self._send_file(action, trigger)
-        raise NotImplementedError(f"{action.kind} is not carried out automatically")
+        raise NotImplementedError(f"{action.kind} is not carried out automatically")  # drafts and shares need the owner
+
+    def _send_draft(self, a: DraftReply, text: str) -> dict:
+        """The owner approved this text. It goes to the checked sender of that message, nowhere else."""
+        row = self.store.message(a.msg)
+        to = row["sender"]
+        if not to or to == policy.UNKNOWN_SENDER:  # the policy denies this already; belt and braces
+            raise ValueError("no sender address")
+        key = am.AgentMail.idempotency_key(row["agentmail_id"], "draft", _sha(text))
+        sent = self.mail.reply(row["agentmail_id"], to, text, idempotency_key=key)
+        return {"draft": True, "sent": bool(sent), "chars": len(text)}
 
     def _file(self, a: FileAttachment) -> dict:
         already = self.store.filed(a.msg, a.attachment)
@@ -292,6 +347,10 @@ class Gate:
         key = am.AgentMail.idempotency_key(row["agentmail_id"], "send_file", a.file)
         sent = self.mail.reply(row["agentmail_id"], row["sender"], text, idempotency_key=key, attachments=[att])
         return {"file": a.file, "sent": bool(sent), "bytes": len(data)}
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def _short(e: Exception) -> str:

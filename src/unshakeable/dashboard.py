@@ -43,6 +43,8 @@ th{background:#fafbfc;font-weight:600;color:#445;font-size:13px}
 .bad{background:#fde8e8;color:#9b1c1c} .good{background:#e6f4ea;color:#1e6b34} .warn{background:#fff4d6;color:#7a5300}
 form{display:inline} button{font:inherit;padding:5px 12px;border-radius:5px;border:1px solid #c9ced6;background:#fff;cursor:pointer}
 button.yes{background:#1e6b34;color:#fff;border-color:#1e6b34}
+textarea{width:100%;min-height:150px;font:14px/1.45 system-ui,sans-serif;padding:8px;border:1px solid #c9ced6;border-radius:5px;box-sizing:border-box}
+.draft{display:block} .draft .row{margin-top:8px;display:flex;gap:8px;align-items:center}
 pre{white-space:pre-wrap;word-break:break-word;background:#fff;border:1px solid #e3e6ea;border-radius:6px;padding:12px;font-size:13px}
 a{color:#1f4fbf;text-decoration:none} .empty{color:#778;font-style:italic;padding:8px 0}
 """
@@ -88,6 +90,9 @@ class Dashboard:
         if k == "reply":
             row = self._msg(a.get("msg", ""))
             return f"Reply to {row['sender'] if row else '?'} with the template {a.get('template')}"
+        if k == "draft_reply":
+            row = self._msg(a.get("msg", ""))
+            return f"Send a written reply to {row['sender'] if row else '?'}"
         if k == "send_file":
             return f"Send {self._file(a.get('file', ''))} to {self._who(a.get('to', ''))}"
         if k == "share_file":
@@ -131,6 +136,24 @@ class Dashboard:
                 f"<button class=yes>Approve</button></form> <form method=post action=/decline><input type=hidden name=num value={num}>"
                 f"<input type=hidden name=token value='{t}'><button>Decline</button></form></div>")
 
+    def _draft_card(self, a, act: dict) -> str:
+        """A held draft: the exact text, editable, with the Gate's warnings. Sending sends what is in the box."""
+        d = self.store.draft(a["num"])
+        text = d["text"] if d else ""
+        flags = json.loads(d["flags"]) if d else []
+        warn = "".join(f"<span class='tag warn'>{e(f)}</span>" for f in flags)
+        err = f"<div class=why>{e(d['error'])}</div>" if d and d["error"] else ""
+        t, num = e(self.token), a["num"]
+        return (f"<div class='card draft'><b>{e(self.describe(act))}</b>"
+                f"<div class=why>Written by a model that read <a href='/m/{e(act.get('msg', ''))}'>{e(act.get('msg', ''))}</a>"
+                f" and knows nothing else. It goes only to that sender, and only if you send it. Read every word; edit it if you like.</div>"
+                f"{err}<div>{warn}</div>"
+                f"<form method=post action=/approve class=draft><input type=hidden name=num value={num}><input type=hidden name=token value='{t}'>"
+                f"<textarea name=text maxlength=8000>{e(text)}</textarea>"
+                f"<div class=row><button class=yes>Send this reply</button></div></form>"
+                f"<form method=post action=/decline><input type=hidden name=num value={num}><input type=hidden name=token value='{t}'>"
+                f"<button>Don't send</button></form></div>")
+
     def index(self) -> str:
         actions = self.store.actions()
         held = [a for a in actions if a["status"] == "awaiting_approval"]
@@ -139,6 +162,9 @@ class Dashboard:
             out.append("<div class=empty>Nothing is waiting for your approval.</div>")
         for a in held:
             act = json.loads(a["action"])
+            if act.get("kind") == "draft_reply":
+                out.append(self._draft_card(a, act))
+                continue
             out.append(f"<div class=card><div><b>{e(self.describe(act))}</b><div class=why>Held by {e(a['rule'])}: {e(a['reason'])}."
                        f" From <a href='/m/{e(a['trigger'] or '')}'>{e(a['trigger'] or 'you')}</a>.</div></div>{self._buttons(a['num'])}</div>")
 
@@ -229,7 +255,11 @@ class Dashboard:
         with _locked(self.lock_path):
             gate = self.gate()
             try:
-                result = gate.approve(num) if verb == "approve" else gate.decline(num)
+                if verb == "approve":
+                    # A draft's form always carries its box, even when the owner emptied it.
+                    result = gate.approve(num, text=form["text"][0]) if "text" in form else gate.approve(num)
+                else:
+                    result = gate.decline(num)
             except ValueError as err:
                 return 409, str(err)
         return 303, result
@@ -256,6 +286,12 @@ class _locked:
     def __exit__(self, *exc):
         if self.f:
             self.f.close()
+
+
+def parse_form(body: bytes) -> dict:
+    """A POSTed form. Blank fields are kept, so a draft the owner emptied stays empty
+    instead of disappearing, which would send the original draft."""
+    return parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
 
 
 def _when(ts: float) -> str:
@@ -296,9 +332,9 @@ def make_handler(dash: Dashboard):
             if path not in ("/approve", "/decline"):
                 return self._send(404, "not found")
             n = int(self.headers.get("Content-Length") or 0)
-            if n > 4096:
+            if n > 65536:  # a draft the owner edited, URL-encoded
                 return self._send(413, "too large")
-            form = parse_qs(self.rfile.read(n).decode("utf-8", "replace"))
+            form = parse_form(self.rfile.read(n))
             code, msg = dash.decide(path[1:], form, self.headers.get("Origin"), self.headers.get("Host"))
             if code == 303:
                 return self._send(303, msg, location="/")

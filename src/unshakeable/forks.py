@@ -102,20 +102,27 @@ class ReaderPool:
         self.post, self.clock = post, clock
         self.prefix = template.split("-")[0] + "-m"  # forks are reader-m<msg>-<time>
 
-    def fork_name(self, msg_id: str) -> str:
-        return f"{self.prefix}{msg_id.lstrip('m')}-{int(self.clock())}"
+    def fork_name(self, msg_id: str, job: str = "") -> str:
+        return f"{self.prefix}{msg_id.lstrip('m')}{job}-{int(self.clock())}"
 
     def read(self, msg_id: str, item: Mapping[str, Any]) -> dict:
         """Fork, read, destroy. The fork is destroyed even when reading fails."""
-        name = self.fork_name(msg_id)
+        return self._once(msg_id, item, "read", "")
+
+    def draft(self, msg_id: str, item: Mapping[str, Any]) -> dict:
+        """Fork, draft a reply, destroy: a fresh fork, so the draft starts from the clean template too."""
+        return self._once(msg_id, item, "draft", "d")
+
+    def _once(self, msg_id: str, item: Mapping[str, Any], path: str, job: str) -> dict:
+        name = self.fork_name(msg_id, job)
         timings: dict[str, float] = {}
         t0 = time.monotonic()
         self.life.fork(self.template, self.checkpoint, name)
         timings["fork_s"] = round(time.monotonic() - t0, 3)
         try:
             t1 = time.monotonic()
-            out = self.post(f"http://{self.service}--{name}.sprite.internal/read", dict(item))
-            timings["read_s"] = round(time.monotonic() - t1, 3)
+            out = self.post(f"http://{self.service}--{name}.sprite.internal/{path}", dict(item))
+            timings[f"{path}_s"] = round(time.monotonic() - t1, 3)
         finally:
             t2 = time.monotonic()
             try:

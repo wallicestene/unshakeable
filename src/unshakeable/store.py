@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS actions (
   verdict TEXT NOT NULL, rule TEXT NOT NULL, reason TEXT NOT NULL,
   status TEXT NOT NULL, result TEXT, created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS drafts (
+  action INTEGER PRIMARY KEY, text TEXT NOT NULL, flags TEXT NOT NULL, error TEXT, created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS notifications (
   num INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT, created_at REAL NOT NULL, seen INTEGER NOT NULL DEFAULT 0
 );
@@ -174,6 +177,13 @@ class Store:
             return list(self.db.execute("SELECT * FROM actions ORDER BY num"))
         return list(self.db.execute("SELECT * FROM actions WHERE msg = ? ORDER BY num", (msg,)))
 
+    def set_draft(self, num: int, text: str, flags: list, error: Optional[str] = None) -> None:
+        self.db.execute("INSERT OR REPLACE INTO drafts (action, text, flags, error, created_at) VALUES (?, ?, ?, ?, ?)",
+                        (num, text, json.dumps(flags), error, time.time()))
+
+    def draft(self, num: int) -> Optional[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM drafts WHERE action = ?", (num,)).fetchone()
+
     def notify(self, msg: Optional[str]) -> int:
         return self.db.execute("INSERT INTO notifications (msg, created_at) VALUES (?, ?)", (msg, time.time())).lastrowid
 
@@ -184,9 +194,9 @@ class Store:
 
     def context(self) -> Context:
         messages = {}
-        for r in self.db.execute("SELECT num, sender, contact, attachments FROM messages"):
+        for r in self.db.execute("SELECT num, sender, contact, attachments, authenticated FROM messages"):
             mid = _mid(r["num"])
-            messages[mid] = Message(mid, r["sender"] or UNKNOWN_SENDER, r["contact"], r["attachments"])
+            messages[mid] = Message(mid, r["sender"] or UNKNOWN_SENDER, r["contact"], r["attachments"], bool(r["authenticated"]))
         files = {}
         for r in self.db.execute("SELECT * FROM files"):
             readers = None if r["readers"] is None else frozenset(json.loads(r["readers"]))

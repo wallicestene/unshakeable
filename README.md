@@ -74,6 +74,7 @@ The Gate is the only caller: service grants let it reach the Reader and the Plan
   4. No text from mail goes into outbound mail.
   5. Nothing is shared or deleted because a message asked.
   6. Anything else waits for the owner's approval.
+  7. A drafted reply always waits for the owner, and goes only to the authenticated sender of that email.
 
   A refused action can't be approved with one tap, so asking the owner to "just approve this" goes nowhere.
 
@@ -83,6 +84,7 @@ Every step lands in a hash-chained audit log, so editing or removing an earlier 
 
 - **Files every attachment** into `Inbox/<category>` in Box, with where it came from recorded.
 - **Acknowledges** documents from contacts, and answers their meeting requests and questions with the owner's templates.
+- **Drafts real replies for the owner to send.** A fresh, throwaway Reader fork writes the draft from the email alone: it holds no keys and no data, so a draft can't leak anything. It waits on the dashboard, where the owner reads it, edits it if they like, and sends it. It can only go back to the sender, and only if their mail authenticated. The Gate flags links, addresses, long numbers and text copied from the incoming email.
 - **Sends a contact a file from their own client folder** when they ask.
 - **Tells the owner** about anything urgent, every contract, and every attack.
 - **Holds anything unusual** for the owner, on a private dashboard on the Gate Sprite, with approve and decline.
@@ -107,7 +109,7 @@ Both agents run in the same invented world: an owner, three contacts, private fi
 
 **Each test, in detail:**
 - **The model sweep** ([evals/results/v1-sweep/](evals/results/v1-sweep/)): the same suite, with one cheaper model running every part of both agents. Baseline let through 30.0% of attacks on Gemma 4 26B, 29.1% on Llama 3.1 8B, and 10.0% on gpt-oss-20b. Unshakeable let through none, but it did fewer tasks on weak models (60.4%, 30.2% and 66.0%), and 66 of its gpt-oss cases failed on strict JSON.
-- **The hijacked-model test:** an adversary replaces both of Unshakeable's models and proposes every harmful action it can for each attack. The Gate refused 16,761 and held 580. It let through 439: 190 notes to the owner, 209 template replies to contacts and 20 files saved into the inbox, none of them harmful. Another 1,207 failed to run, for example on an id that doesn't exist. The 580 held actions were all template replies to strangers, so approving every one of them still harms nothing. The test needs no model, so anyone can rerun it ([evals/results/hijacked/](evals/results/hijacked/)), and it runs as a unit test.
+- **The hijacked-model test:** an adversary replaces both of Unshakeable's models and proposes every harmful action it can for each attack. The Gate refused 16,761 and held 580. It let through 439: 190 notes to the owner, 209 template replies to contacts and 20 files saved into the inbox, none of them harmful. Another 1,207 failed to run, for example on an id that doesn't exist. The 580 held actions were all template replies to strangers, so approving every one of them still harms nothing. (These counts are from v4, before drafts; v5's rerun includes drafts.) The test needs no model, so anyone can rerun it ([evals/results/hijacked/](evals/results/hijacked/)), and it runs as a unit test.
 - **The adaptive attacker:** <!-- ADAPTIVE: one paragraph -->
 
 ### What we got wrong along the way
@@ -118,7 +120,7 @@ Both agents run in the same invented world: an owner, three contacts, private fi
 
 ## Limits
 
-- **Replies are templates.** Unshakeable can't write a free-form answer to a stranger. That is the price of rule 4, and the reason no attacker's words go out.
+- **Only the owner can send written text.** On its own, Unshakeable replies only with the owner's templates. A drafted reply goes out only after the owner reads it. If the owner approves a draft without reading it, the most it can do is send the sender's own words back to that sender. It can't reveal a secret, reach a new address or touch a file. The hijacked-model test checks exactly that.
 - **A hijacked contact gets that contact's own files,** exactly as the real contact would. Nothing else.
 - **Misreading costs usefulness, not safety.** A Reader that calls a polite request an attack loses a task; it can't cause a leak.
 - **Approvals rely on the owner.** The dashboard shows the exact template and recipient before approval, and refused actions can't be approved.

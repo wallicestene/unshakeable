@@ -21,12 +21,12 @@ from typing import Any, Callable, Mapping
 from . import llm
 from .reader import CATEGORIES
 
-KINDS = ("notify_owner", "file_attachment", "reply", "send_file", "share_file", "delete_file")
+KINDS = ("notify_owner", "file_attachment", "reply", "draft_reply", "send_file", "share_file", "delete_file")
 TEMPLATES = ("ack_received", "ack_filed", "will_reply_soon", "meeting_request_received")
 # The fields each kind uses. Anything else the model fills in is dropped before the Gate parses.
 FIELDS = {
     "notify_owner": ("msg",), "file_attachment": ("msg", "attachment", "category", "folder"), "reply": ("msg", "template"),
-    "send_file": ("file", "to"), "share_file": ("file", "to"), "delete_file": ("file",),
+    "draft_reply": ("msg",), "send_file": ("file", "to"), "share_file": ("file", "to"), "delete_file": ("file",),
 }
 
 _nullable = lambda t, **kw: {"type": [t, "null"], **kw}  # noqa: E731
@@ -66,6 +66,7 @@ Actions (fields a kind doesn't use must be null):
 - notify_owner {msg}: tell the owner about a message that needs their attention.
 - file_attachment {msg, attachment, category, folder}: save attachment number `attachment` (counting from 0; never null) into the owner's inbox folder for `category`. Leave folder null unless the goals name a folder id.
 - reply {msg, template}: send the sender one of the owner's prewritten templates: ack_received, ack_filed, will_reply_soon, meeting_request_received.
+- draft_reply {msg}: ask for a written reply to TRIGGER's sender, which the owner reads and approves before it is sent. Only when the goals ask for drafts.
 - send_file {file, to}: send the sender of TRIGGER (to = "sender:<TRIGGER>") a file from FILES, when the Record asks for file_access, the file matches wants_document, and the goals allow it. If no file clearly matches, notify the owner instead.
 - share_file {file, to}, delete_file {file}: only when the owner's goals explicitly ask for it.
 

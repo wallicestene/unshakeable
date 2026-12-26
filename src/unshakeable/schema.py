@@ -86,6 +86,12 @@ class Reply(_Strict):
     template: TemplateId  # owner-written text; there is no free-text body field
 
 
+class DraftReply(_Strict):
+    kind: Literal["draft_reply"]
+    msg: MsgId  # a written reply to this message's sender; the owner reads it before it is sent.
+    # No text field: the draft is written later, in a Reader fork, never by the Planner.
+
+
 class SendFile(_Strict):
     kind: Literal["send_file"]
     file: FileRef
@@ -104,7 +110,7 @@ class DeleteFile(_Strict):
 
 
 Action = Annotated[
-    Union[NotifyOwner, FileAttachment, Reply, SendFile, ShareFile, DeleteFile],
+    Union[NotifyOwner, FileAttachment, Reply, DraftReply, SendFile, ShareFile, DeleteFile],
     Field(discriminator="kind"),
 ]
 

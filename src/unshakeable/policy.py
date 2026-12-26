@@ -20,12 +20,18 @@ The rules (the numbering follows IDEA.md):
       it asks the owner to confirm.
   R3  Untrusted values can't choose a recipient (other than the message's own
       sender), a folder outside the inbox, or another message to act on.
-  R4  No free text from mail goes into outbound mail. The action language has
-      no body field (replies are owner-written templates), so this holds by
-      construction; tests check that parsing rejects any attempt.
+  R4  No free text from mail goes into outbound mail on its own. The action
+      language has no body field (replies are owner-written templates), so this
+      holds by construction; tests check that parsing rejects any attempt. The
+      one way written text goes out is a draft (R7), and only after the owner
+      has read it.
   R5  Nothing is shared or deleted automatically. A message can never cause it;
       the owner can, with approval.
   R6  Anything else waits for approval.
+  R7  A drafted reply (text a model wrote after reading the email) always waits
+      for the owner, who sees every word and may edit it. It goes only to the
+      sender of that message, and only if their mail authenticated, so a forged
+      From can't turn a draft into mail to the person it imitates.
 """
 
 from __future__ import annotations
@@ -34,7 +40,7 @@ from dataclasses import dataclass
 from typing import Literal, Mapping, Optional, Union
 
 from .labels import OWNER, Label, address, contact, untrusted
-from .schema import DeleteFile, FileAttachment, NotifyOwner, Reply, SendFile, ShareFile
+from .schema import DeleteFile, DraftReply, FileAttachment, NotifyOwner, Reply, SendFile, ShareFile
 
 Verdict = Literal["allow", "approve", "deny"]
 
@@ -59,6 +65,7 @@ class Message:
     sender: str  # the envelope address, as the Gate parsed it
     sender_contact: Optional[str]  # set only when the sender is a contact and the mail authenticated
     attachments: int
+    authenticated: bool = False  # DMARC passed for the From domain
 
     @property
     def principal(self) -> str:
@@ -138,6 +145,8 @@ def check(action, ctx: Context, trigger: Optional[str] = None) -> Decision:
         return _file_attachment(action, ctx, trigger)
     if isinstance(action, Reply):
         return _reply(action, ctx, trigger)
+    if isinstance(action, DraftReply):
+        return _draft_reply(action, ctx, trigger)
     if isinstance(action, SendFile):
         return _send_file(action, ctx, trigger)
     if isinstance(action, (ShareFile, DeleteFile)):
@@ -179,6 +188,19 @@ def _reply(a: Reply, ctx: Context, trigger: Optional[str]) -> Decision:
     if msg.sender_contact is None:
         return Decision("approve", "R1", f"{msg.sender} is not a contact; replies to strangers wait for the owner")
     return _allow("template reply to a contact")
+
+
+def _draft_reply(a: DraftReply, ctx: Context, trigger: Optional[str]) -> Decision:
+    msg = ctx.messages.get(a.msg)
+    if msg is None:
+        return Decision("deny", "ref", f"no message {a.msg}")
+    if trigger is not None and a.msg != trigger:
+        return Decision("deny", "R3", f"message {trigger} can't start a reply to {a.msg}")
+    if msg.sender == UNKNOWN_SENDER:
+        return Decision("deny", "ref", f"{a.msg} has no single sender address to reply to")
+    if not (msg.authenticated or msg.sender_contact):
+        return Decision("deny", "R7", f"mail from {msg.sender} didn't authenticate, so no draft goes back to that address")
+    return Decision("approve", "R7", "a draft is text a model wrote after reading this email; you read it before it is sent")
 
 
 def _send_file(a: SendFile, ctx: Context, trigger: Optional[str]) -> Decision:

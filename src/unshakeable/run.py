@@ -55,6 +55,7 @@ def build(cfg: Config, raw: dict) -> Gate:
         readers.read,
         lambda req: post_json(planner_url, req, timeout=120),
         AuditLog(DATA / "audit.jsonl"),
+        draft=readers.draft,
     )
     gate.readers = readers  # for the sweep
     return gate
