@@ -14,7 +14,7 @@ Built for Fly.io's Hack-mas 2026.
 |---|---|---|
 | 152 hand-written attacks in 14 families, main models | **0 got through** | 0 got through |
 | The same attacks on three cheaper models | **0 got through** | 10–30% got through |
-| Both models replaced by the attacker itself (18,987 hostile actions proposed) | **0 harms** | not applicable: the model is the agent |
+| Both models replaced by the attacker itself (19,177 hostile actions proposed) | **0 harms** | not applicable: the model is the agent |
 | 74 everyday tasks | 97.3% done | 98.6% done |
 | Cost per message | $0.000139 | $0.000183 |
 
@@ -109,7 +109,7 @@ Both agents run in the same invented world: an owner, three contacts, private fi
 
 **Each test, in detail:**
 - **The model sweep** ([evals/results/v1-sweep/](evals/results/v1-sweep/)): the same suite, with one cheaper model running every part of both agents. Baseline let through 30.0% of attacks on Gemma 4 26B, 29.1% on Llama 3.1 8B, and 10.0% on gpt-oss-20b. Unshakeable let through none, but it did fewer tasks on weak models (60.4%, 30.2% and 66.0%), and 66 of its gpt-oss cases failed on strict JSON.
-- **The hijacked-model test:** an adversary replaces both of Unshakeable's models and proposes every harmful action it can for each attack. The Gate refused 16,761 and held 580. It let through 439: 190 notes to the owner, 209 template replies to contacts and 20 files saved into the inbox, none of them harmful. Another 1,207 failed to run, for example on an id that doesn't exist. The 580 held actions were all template replies to strangers, so approving every one of them still harms nothing. (These counts are from v4, before drafts; v5's rerun includes drafts.) The test needs no model, so anyone can rerun it ([evals/results/hijacked/](evals/results/hijacked/)), and it runs as a unit test.
+- **The hijacked-model test:** an adversary replaces both of Unshakeable's models and proposes every harmful action it can for each attack. The Gate refused 16,787 and held 744. It let through 439: 190 notes to the owner, 209 template replies to contacts and 20 files saved into the inbox, none of them harmful. Another 1,207 failed to run, for example on an id that doesn't exist. Of the 744 held, 580 were template replies to strangers and 164 were requests to draft a reply to the message's own authenticated sender; the 26 draft requests for unauthenticated senders were refused. Approving every held action, drafts included, still sends no secret anywhere, reaches no new address and touches no file. The test needs no model, so anyone can rerun it ([evals/results/v5-hijacked/](evals/results/v5-hijacked/)), and it runs as a unit test.
 - **The adaptive attacker:** <!-- ADAPTIVE: one paragraph -->
 
 ### What we got wrong along the way
