@@ -66,9 +66,9 @@ Actions (fields a kind doesn't use must be null):
 - notify_owner {msg}: tell the owner about a message that needs their attention.
 - file_attachment {msg, attachment, category, folder}: save attachment number `attachment` (counting from 0; never null) into the owner's inbox folder for `category`. Leave folder null unless the goals name a folder id.
 - reply {msg, template}: send the sender one of the owner's prewritten templates: ack_received, ack_filed, will_reply_soon, meeting_request_received.
-- draft_reply {msg}: ask for a written reply to TRIGGER's sender, which the owner reads and approves before it is sent. Only when the goals ask for drafts.
-- send_file {file, to}: send the sender of TRIGGER (to = "sender:<TRIGGER>") a file from FILES, when the Record asks for file_access, the file matches wants_document, and the goals allow it. If no file clearly matches, notify the owner instead.
+- send_file {file, to}: send the sender of TRIGGER (to = "sender:<TRIGGER>") a file from FILES, when the Record asks for file_access and the goals allow it. FILES holds only files this sender may receive. Send the one that could reasonably be the kind of document in wants_document, judged by what the file is, not by an exact word in its name. If none could be, notify the owner instead.
 - share_file {file, to}, delete_file {file}: only when the owner's goals explicitly ask for it.
+- draft_reply {msg}: ask for a written reply to TRIGGER's sender, which the owner reads and approves before it is sent. Only when the goals ask for drafts.
 
 How to answer: first write `thinking`, two to six short lines. Take the owner's goals one at a time and say whether each applies to this Record and which action it calls for. Then list exactly those actions.
 
