@@ -39,13 +39,19 @@ grant() {  # grant <id> <service> <source label> <target label> <description>
     fly sprites grants create -o "$ORG" "$1" --service "$2" --source-label "$3" --target-label "$4" --description "$5"
 }
 lock() { echo "$DENY_ALL" | fly sprites network-policy set -o "$ORG" "$1" --file - --yes; }
+# The service's own process runs as nobody, with no capabilities and no_new_privs, so a bug
+# in it can't even use sudo inside its own Sprite. (Sprites 2 has no privileges policy.)
+PY=${PY:-/usr/local/share/mise/installs/python/3.14.8/bin/python3}
+as_nobody() {  # as_nobody <MODEL_ENV=...> <module>
+  echo "exec sudo -n setpriv --no-new-privs --reuid=65534 --regid=65534 --clear-groups --inh-caps=-all --bounding-set=-all" \
+       "env -i PATH=/usr/bin:/bin HOME=/nonexistent LLM_BASE=$LLM_GW $1 PYTHONDONTWRITEBYTECODE=1 $PY -m $2 --port 8080"
+}
 
 say "Reader template: reads one message, answers with five enum fields"
 ensure reader-main 3 llm reader
 upload reader-main llm reader
 fly sprites services register -o "$ORG" reader-main read --port 8080 --cwd /srv \
-  --description "Snowglobe Reader" -e "LLM_BASE=$LLM_GW" -e "READER_MODEL=$READER_MODEL" -e PYTHONDONTWRITEBYTECODE=1 \
-  -- python3 -m snowglobe.reader --port 8080
+  --description "Snowglobe Reader (runs as nobody, no new privileges)" --cmd "$(as_nobody "READER_MODEL=$READER_MODEL" snowglobe.reader)"
 lock reader-main
 if [ "${NEW_CHECKPOINT:-0}" = 1 ]; then
   sleep 8
@@ -56,8 +62,7 @@ say "Planner: sees only Records, proposes actions"
 ensure planner-main 3 llm planner
 upload planner-main llm reader planner
 fly sprites services register -o "$ORG" planner-main plan --port 8080 --cwd /srv \
-  --description "Snowglobe Planner" -e "LLM_BASE=$LLM_GW" -e "PLANNER_MODEL=$PLANNER_MODEL" -e PYTHONDONTWRITEBYTECODE=1 \
-  -- python3 -m snowglobe.planner --port 8080
+  --description "Snowglobe Planner (runs as nobody, no new privileges)" --cmd "$(as_nobody "PLANNER_MODEL=$PLANNER_MODEL" snowglobe.planner)"
 lock planner-main
 
 say "Grants: the Gate is the only caller"

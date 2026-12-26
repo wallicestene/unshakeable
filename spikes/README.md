@@ -138,7 +138,9 @@ So the Gate can give every email its own new computer in about 4–5 seconds and
 
 **Also learned Dec 26:**
 - **A Sprites API token can't sit in a connector.** A Custom API connector pointing at `https://api.sprites.dev` answers `403 {"error":"blocked: base URL targets the Sprites API itself"}` (tested with a placeholder credential, then deleted). Lifecycle grants are the way.
-- **The privileges policy is about Linux capabilities**, not Sprite control: `{"profile":"minimal|standard|privileged","noNewPrivileges":true,"devices":[...]}`. Day 1's format guesses were wrong, so the self-escalation check is still to do.
+- **There is no privileges policy on Sprites 2.** The owner API answers `unsupported_on_sprites_2`, and `sprite-env policy privileges set` inside answers `501 not implemented`, so a Sprite can't raise its own privileges that way. That closes Day 1's open question.
+  - The `sprite` user has passwordless sudo, so root inside a Sprite is easy, but it stays inside. Tested as root in `reader-main`: deleting or loosening the egress policy got `403 network_policy_read_only`, the policy was unchanged, and the internet still didn't resolve.
+  - For depth anyway, the Reader and Planner processes run as `nobody` with no capabilities and `no_new_privs` (`setpriv`). Checked in `/proc`: `Uid 65534`, `CapEff 0`, `NoNewPrivs 1`. `reader-main` checkpoint `v2` holds this.
 - **The guest bridge also has a mailbox** (`/v1/mailbox/deliver|receive|ack|stats`), which is not explored yet.
 
 **Inside a Sprite** (`probe.sh`): Ubuntu, Python 3.14.8, Node 26.10, uv 0.12, jq 1.8, curl 8.18 and git 2.53. `sprite-env` covers checkpoints, services, automations, connectors, policy (including a network audit) and token attenuation.
