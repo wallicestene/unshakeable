@@ -4,7 +4,7 @@ Snowglobe's safety comes from Fly, not from the model. These scripts check, one 
 
 | # | Script | The design needs this to be true |
 |---|---|---|
-| 0 | `00_connector_policies.sh` | Box and AgentMail answer only `gate-*` Sprites labelled `gate`; OpenRouter answers only Sprites labelled `llm`. Dry run unless `APPLY=1`. |
+| 0 | `00_connector_policies.sh` | Box, AgentMail and Pinecone answer only `gate-*` Sprites labelled `gate`; OpenRouter only Sprites labelled `llm`; Deepgram only Sprites labelled `reader`. Dry run unless `APPLY=1`. |
 | 1 | `01_openrouter.sh` | A Sprite can call an LLM through the connector gateway without holding a key. |
 | 2 | `02_box.sh` | The gate Sprite can list the Snowglobe Box folder through the gateway. |
 | 3 | `03_egress.sh` | With an egress policy, the llm Sprite can reach nothing but the gateway, and can't change its own policy. |

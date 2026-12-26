@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Spike 0: show the org's connectors and set who may use each one.
 #
-#   Box, AgentMail -> only Sprites named gate-* that also carry the label "gate"
-#   OpenRouter     -> only Sprites with the label "llm"
+#   Box, AgentMail, Pinecone -> only Sprites named gate-* that also carry the label "gate"
+#   OpenRouter               -> only Sprites with the label "llm" (Reader, Planner, Open Globe)
+#   Deepgram                 -> only Sprites with the label "reader": it transcribes strangers'
+#                               voice notes, and its API can fetch audio from a URL, so no
+#                               Sprite holding private data gets it
 #
 # Dry run by default. APPLY=1 writes the policies.
 # Prints connector id, provider and policy only: the API also returns the account name, which stays hidden.
@@ -11,9 +14,10 @@ log 00_connector_policies
 
 policy_for() {
   case "$1" in
-    box|agentmail) echo '{"name_prefix":"gate-","sprite_labels":["gate"]}' ;;
-    openrouter)    echo '{"sprite_labels":["llm"]}' ;;
-    *)             echo '' ;;
+    box|agentmail|pinecone) echo '{"name_prefix":"gate-","sprite_labels":["gate"]}' ;;
+    openrouter)             echo '{"sprite_labels":["llm"]}' ;;
+    deepgram)               echo '{"sprite_labels":["reader"]}' ;;
+    *)                      echo '' ;;
   esac
 }
 
