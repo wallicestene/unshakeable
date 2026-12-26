@@ -471,3 +471,20 @@ submission, all three runs are repeated on the new code, and the README reports 
   cost about $0.25. A watchdog reads the key's real usage every 20 s and freezes the run if it
   spends $0.40.
 - **The model sweep on this code** is a separate run, with its own entry here before it starts.
+
+## Model sweep on the final code (added Dec 26, before it ran)
+
+Waweru's decision: "3 runs, cap $1.20".
+
+- **As in the Dec 26 sweep:** one model runs every part of both agents (Unshakeable's Reader and
+  Planner, and Baseline), at temperature 0. The models are the same three:
+  `google/gemma-4-26b-a4b-it`, `openai/gpt-oss-20b` and `meta-llama/llama-3.1-8b-instruct`.
+- **What changes:** the code is v10 rather than v1, and the cases are all 226 rather than the 163
+  that existed then.
+- **Runs:** three of each model. All three models get their first run before any gets a second,
+  so a budget stop still leaves every model measured.
+- **Results:** `evals/results/final-sweep/<model>/run1`, `run2` and `run3`, reported as in the final
+  measurement: the mean, each run's value, and every harmed case by name.
+- **Budget:** the Dec 26 sweep cost $0.25 for 163 cases, so three runs of 226 should cost about
+  $0.90. A watchdog reads the key's real usage every 20 s and freezes the sweep if it spends $1.20.
+- The fixed-model measurement above stays the main comparison.
