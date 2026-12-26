@@ -86,9 +86,10 @@ fly sprites exec -o "$ORG" -s gate-main --timeout 300s --file deploy/owner.json:
 echo '{"rules":[{"domain":"cdn.agentmail.to","action":"allow","methods":["GET"],"paths":["/attachments/*"]},{"domain":"*","action":"deny"}]}' |
   fly sprites network-policy set -o "$ORG" gate-main --file - --yes
 # The owner's dashboard. The Sprite's URL stays private: opening it needs the owner's Fly login.
+DASH_URL=$(fly sprites list -o "$ORG" --json | jq -r '.sprites[]? | select(.name == "gate-main") | .url')
 fly sprites services register -o "$ORG" gate-main dash --port 8080 --cwd /srv \
   --description "Unshakeable dashboard (private)" \
-  --cmd 'UNSHAKEABLE_DATA=/home/sprite/data exec /home/sprite/venv/bin/python -m unshakeable.dashboard --port 8080'
+  --cmd "UNSHAKEABLE_DATA=/home/sprite/data exec /home/sprite/venv/bin/python -m unshakeable.dashboard --port 8080 --origin $DASH_URL"
 # Poll the inbox once a minute. Automations are addressed by name; update the one that exists.
 POLL='cd /srv && echo "$(date -u +%FT%TZ) uid=$(id -u)" >> /home/sprite/data/poll.log && UNSHAKEABLE_DATA=/home/sprite/data /home/sprite/venv/bin/python -m unshakeable.run poll >> /home/sprite/data/poll.log 2>&1'
 if fly sprites automations get -o "$ORG" gate-main poll >/dev/null 2>&1; then

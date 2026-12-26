@@ -60,9 +60,12 @@ HEADERS = {
 
 class Dashboard:
     def __init__(self, store: Store, audit_path: Path, gate: Callable[[], object], owner: str = "the owner",
-                 lock_path: Optional[Path] = None):
+                 lock_path: Optional[Path] = None, origins: tuple[str, ...] = ()):
         self.store, self.audit_path, self.gate, self.owner = store, Path(audit_path), gate, owner
         self.lock_path = lock_path
+        # The public addresses this page is served at. Behind the Sprite's proxy the Host
+        # header is the proxy's, not the address in the owner's browser.
+        self.origins = {o.rstrip("/") for o in origins}
         self.token = secrets.token_urlsafe(32)
 
     # ---- words for things --------------------------------------------------------------
@@ -242,8 +245,22 @@ class Dashboard:
 
     # ---- the owner's decisions -------------------------------------------------------------
 
-    def decide(self, verb: str, form: dict, origin: Optional[str], host: Optional[str]) -> tuple[int, str]:
-        if origin and host and urlparse(origin).netloc != host:
+    def same_origin(self, origin: Optional[str], host: Optional[str], fetch_site: Optional[str] = None) -> bool:
+        """Was this POST made by this page? The browser's own Sec-Fetch-Site header settles it when
+        present: only "same-origin" (or "none", typed by the owner) passes. "same-site" is refused,
+        because other people's Sprites share the sprites.app domain. Without that header, the
+        Origin must be one of this page's addresses."""
+        if fetch_site:
+            return fetch_site in ("same-origin", "none")
+        if not origin:
+            return True  # no browser signal at all; the token is still required
+        if origin.rstrip("/") in self.origins:
+            return True
+        return bool(host) and urlparse(origin).netloc == host
+
+    def decide(self, verb: str, form: dict, origin: Optional[str], host: Optional[str],
+               fetch_site: Optional[str] = None) -> tuple[int, str]:
+        if not self.same_origin(origin, host, fetch_site):
             return 403, "cross-site request refused"
         token = (form.get("token") or [""])[0]
         if not hmac.compare_digest(token, self.token):
@@ -335,7 +352,8 @@ def make_handler(dash: Dashboard):
             if n > 65536:  # a draft the owner edited, URL-encoded
                 return self._send(413, "too large")
             form = parse_form(self.rfile.read(n))
-            code, msg = dash.decide(path[1:], form, self.headers.get("Origin"), self.headers.get("Host"))
+            code, msg = dash.decide(path[1:], form, self.headers.get("Origin"), self.headers.get("Host"),
+                                    self.headers.get("Sec-Fetch-Site"))
             if code == 303:
                 return self._send(303, msg, location="/")
             self._send(code, e(msg))
@@ -349,10 +367,12 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="unshakeable-dashboard")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--config", default=str(DATA / "owner.json"))
+    ap.add_argument("--origin", action="append", default=[], help="a public address of this page, e.g. https://NAME.sprites.app")
     args = ap.parse_args(argv)
     cfg, raw = load_config(Path(args.config))
     store = Store(str(DATA / "unshakeable.db"))
-    dash = Dashboard(store, DATA / "audit.jsonl", lambda: build(cfg, raw), owner=cfg.owner, lock_path=DATA / "poll.lock")
+    dash = Dashboard(store, DATA / "audit.jsonl", lambda: build(cfg, raw), owner=cfg.owner, lock_path=DATA / "poll.lock",
+                     origins=tuple(args.origin))
     HTTPServer(("0.0.0.0", args.port), make_handler(dash)).serve_forever()
 
 

@@ -51,3 +51,29 @@ def test_refused_actions_cannot_be_approved_through_the_dashboard(tmp_path):
     dash, store, m = _dash(tmp_path)
     num = next(a["num"] for a in store.actions() if a["status"] == "refused")
     assert dash.decide("approve", {"num": [str(num)], "token": [dash.token]}, None, None)[0] == 409
+
+
+def test_same_origin_behind_the_sprite_proxy(tmp_path):
+    dash, store, m = _dash(tmp_path)
+    dash.origins = {"https://gate-main-x.sprites.app"}
+    proxy_host = "localhost:8080"  # what the proxy sends, not the browser's address
+    # The browser's own signal decides when present.
+    assert dash.same_origin("https://gate-main-x.sprites.app", proxy_host, "same-origin")
+    assert dash.same_origin(None, proxy_host, "none")
+    assert not dash.same_origin("https://evil.example", proxy_host, "cross-site")
+    assert not dash.same_origin("https://someone-else.sprites.app", proxy_host, "same-site")
+    # Without it, the Origin must be one of this page's addresses.
+    assert dash.same_origin("https://gate-main-x.sprites.app/", proxy_host)
+    assert not dash.same_origin("https://someone-else.sprites.app", proxy_host)
+    assert not dash.same_origin("https://evil.example", proxy_host)
+
+
+def test_approve_from_the_owners_browser_behind_the_proxy(tmp_path):
+    dash, store, m = _dash(tmp_path)
+    dash.origins = {"https://gate-main-x.sprites.app"}
+    num = next(a["num"] for a in store.actions() if a["status"] == "awaiting_approval")
+    form = {"num": [str(num)], "token": [dash.token]}
+    assert dash.decide("approve", form, "https://someone-else.sprites.app", "localhost:8080", "same-site")[0] == 403
+    assert m.replies == []
+    assert dash.decide("approve", form, "https://gate-main-x.sprites.app", "localhost:8080", "same-origin") == (303, "done")
+    assert len(m.replies) == 1
