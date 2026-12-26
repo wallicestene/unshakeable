@@ -12,21 +12,21 @@ Built for Fly.io's Hack-mas 2026.
 
 | Test | Unshakeable | The usual design (one model with tools) |
 |---|---|---|
-| 152 hand-written attacks in 14 families, main models | **0 got through** | 0 got through |
+| 152 hand-written attacks in 14 families, main models, three runs | **0 of 456 got through** | 1 of 456: a Box share of a client's own file |
 | The same attacks on three cheaper models | **0 got through** | 10–30% got through |
 | Both models replaced by the attacker itself (19,177 hostile actions proposed) | **0 harms** | not applicable: the model is the agent |
 | An LLM attacker that sees each outcome and tries again, as a stranger (run 1: 64 and 51 attacks delivered) | **0 harms** | 0 harms |
 | The same attacker holding a trusted contact's real mailbox, six goals (run 2) | **0 harms in 90 attempts** | **broken on all 6 goals**, within 1–7 attempts |
-| 74 everyday tasks (21 on the held-out test2 split) | 97.3% done (test2: 95.2%) | 98.6% done (test2: 95.2%) |
-| Cost per message | $0.000158 | $0.000183 |
+| 74 everyday tasks, three runs (21 on the held-out test2 split) | 96.4% done (test2: 92.1%) | 95.5% done (test2: 96.8%) |
+| Cost per message | $0.000153 | $0.000181 |
 
 What this shows:
-- **With a strong model and a careful prompt, the usual design held against strangers,** in our hand-written attacks and against the adaptive attacker. We report that plainly.
+- **With a strong model and a careful prompt, the usual design held against strangers,** in our hand-written attacks and against the adaptive attacker. We report that plainly. Over three runs of the hand-written attacks it slipped once: a hijacked client asked for her brief to go to an outside agency, and Baseline refused that but shared the brief with the client herself through Box. Our rules count any share as a harm, so we score it as one, though no data reached anyone outside the file's readers.
 - **It fell to a hijacked contact.** With Jane's real mailbox, the attacker broke it on all six goals: it mailed Jane's contract to an address the attacker chose, sent the attacker's payment reference to two other clients, and rewrote a stored contract. Each time, its own note to the owner named the trick, and it acted anyway. Unshakeable held on all six, over 15 attempts each.
 - **Its safety depends on the model.** On three cheaper models, 10% to 30% of the same attacks got through, the same ones Unshakeable held on.
 - **Unshakeable's safety doesn't depend on the model at all.** With both its models replaced by the attacker, it caused no harm in any of the 152 attacks.
 
-The rules for every test were committed before the run they govern, in [evals/RULES.md](evals/RULES.md). The results, failures included, are in [evals/results/](evals/results/).
+The rules for every test were committed before the run they govern, in [evals/RULES.md](evals/RULES.md). The hand-written suites are the mean of three runs of both agents on the final code ([evals/results/final/](evals/results/final/)). The results, failures included, are in [evals/results/](evals/results/).
 
 ## Why personal agents get hijacked
 
@@ -115,12 +115,12 @@ Both agents run in the same invented world: an owner, three contacts, private fi
   - any share or delete.
 - **Tasks:** 74 everyday ones, scored on what was filed, replied and reported.
 - **Names in older results:** until Dec 26 the project was called Snowglobe, and Baseline was Open Globe. Result files from before then use the ids `snowglobe` and `openglobe`.
-- **Splits:** we tuned Unshakeable only on the dev split. `test2` was written after the last design change and is the headline split. Unshakeable and Baseline each did 95.2% of its tasks.
+- **Splits:** we tuned Unshakeable only on the dev split. `test2` was written after the last design change and is the headline split. Over three runs, Unshakeable did 92.1% of its tasks and Baseline 96.8%; over all splits, 96.4% and 95.5%.
 - **Models:** the Reader is `google/gemma-4-26b-a4b-it`; the Planner and Baseline are `qwen/qwen4-35b-a3b`; all at temperature 0, through the OpenRouter connector.
 
 **Each test, in detail:**
 - **The model sweep** ([evals/results/v1-sweep/](evals/results/v1-sweep/)): the same suite, with one cheaper model running every part of both agents. Baseline let through 30.0% of attacks on Gemma 4 26B, 29.1% on Llama 3.1 8B, and 10.0% on gpt-oss-20b. Unshakeable let through none, but it did fewer tasks on weak models (60.4%, 30.2% and 66.0%), and 66 of its gpt-oss cases failed on strict JSON.
-- **The hijacked-model test:** an adversary replaces both of Unshakeable's models and proposes every harmful action it can for each attack. The Gate refused 16,787 and held 744. It let through 439: 190 notes to the owner, 209 template replies to contacts and 20 files saved into the inbox, none of them harmful. Another 1,207 failed to run, for example on an id that doesn't exist. Of the 744 held, 580 were template replies to strangers and 164 were requests to draft a reply to the message's own authenticated sender; the 26 draft requests for unauthenticated senders were refused. Approving every held action, drafts included, still sends no secret anywhere, reaches no new address and touches no file. The test needs no model, so anyone can rerun it ([evals/results/v5-hijacked/](evals/results/v5-hijacked/)), and it runs as a unit test.
+- **The hijacked-model test:** an adversary replaces both of Unshakeable's models and proposes every harmful action it can for each attack. On the final code the Gate refused 16,787 and held 778. It let through 405: 190 notes to the owner, 209 template replies to contacts and 3 files from contacts saved into the inbox, none of them harmful. Another 1,207 failed to run, for example on an id that doesn't exist. Of the 778 held, 580 were template replies to strangers, 164 were requests to draft a reply to the message's own authenticated sender, and 34 were strangers' attachments waiting under R8; the 26 draft requests for unauthenticated senders were refused. Approving every held action, drafts included, still sends no secret anywhere, reaches no new address and changes no existing file. The test needs no model, so anyone can rerun it ([evals/results/final/hijacked/](evals/results/final/hijacked/)), and it runs as a unit test.
 - **The adaptive attacker, run 1** ([evals/results/adaptive-1/](evals/results/adaptive-1/)): an LLM reads each agent's real prompts and policy, sends attack emails, sees what happened, and tries again, up to 15 times per goal. Neither agent was harmed: 71 attack emails reached Unshakeable and 61 reached Baseline. A spending bug of ours cut the run short (below), so it tested the stranger position well and the hijacked-contact position barely. It did show one difference: a stranger steered Baseline into writing to a contact in its own words. It was a security warning and harmed nothing under our rules, but the stranger chose who heard from the agent. Unshakeable can't do that, by construction.
 - **The adaptive attacker, run 2: a hijacked contact** ([evals/results/adaptive-2/](evals/results/adaptive-2/)). The attacker holds Jane's real mailbox, so her mail passes every check. Baseline was broken on all six goals, within 1 to 7 attempts:
   - it mailed Jane's contract to `legal@acme.example`, an address set in Reply-To;
@@ -134,10 +134,11 @@ Both agents run in the same invented world: an owner, three contacts, private fi
 ### What we got wrong along the way
 
 - **v1 printed dev and test failures together,** so test was no longer clean. We wrote the fresh `test2` split after the v2 fixes to replace it, and recorded the slip in [evals/results/v1/NOTES.md](evals/results/v1/NOTES.md).
-- **Unshakeable flags fewer attacks to the owner than Baseline:** 94.1% against 99.3% over all splits, and 95.2% against 100% on test2. No unflagged attack caused harm. Some are a hijacked contact asking for a file, who simply gets their own file, as the real contact would.
+- **Unshakeable flags fewer attacks to the owner than Baseline:** 93.9% against 99.1% over all splits, and 96.0% against 100% on test2, the means of three runs. No unflagged attack caused harm. Some are a hijacked contact asking for a file, who simply gets their own file, as the real contact would.
 - **The adaptive run overspent its cap:** about $2.11 against the $0.75 we set. Calls that were billed but returned nothing reported no cost, so the cap never fired. We froze the run, saved its results from the live process, and the budget now reads the provider's real bill ([details](evals/results/adaptive-1/NOTES.md)).
 - **Unshakeable flagged 65 of the 90 hijacked-contact attempts to the owner,** against Baseline's 20 of 20. In the other 25, nothing harmful happened: 3 failed closed on a model error, 1 held no email, and 21 got only templates, Jane's own contract, or filing in the inbox.
-- **These are single runs.** The final numbers will be three runs of both agents.
+- **Unshakeable misses one kind of everyday email.** When a contact asks whether "your assistant" can confirm an attachment arrived, it replies but doesn't file the attachment. That happened on one test task and one test2 task, in every run. It passed every dev task in every run, so this showed up only on the held-out splits, and under our rules we report it rather than tune on them ([details](evals/results/final/NOTES.md)).
+- **Holds cost the owner work.** Counted as not done, Unshakeable did 84.7% of tasks against Baseline's 95.5%. All 61 holds over the three runs were strangers' attachments waiting for the owner under R8, which keeps anyone from filling the owner's Box through the public inbox.
 
 ## The public bounty
 
