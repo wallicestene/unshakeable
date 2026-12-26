@@ -112,4 +112,33 @@ Setup: the Box connector policy is `{"name_prefix":"gate-","sprite_labels":["gat
 
 So the Box connector itself rules out deleting, sharing, moving, renaming and metadata. What it lets through is reading, creating folders, uploading new files, and **replacing an existing file with a new version**. Snowglobe's action language therefore has no "replace" action. The Gate only ever uploads new files into the inbox, and provenance labels live in the Gate's own records, not in Box metadata.
 
+**Spike 7: the Gate forks and destroys Sprites from inside, with no token. Passed** (`07_lifecycle_grants.sh`, Dec 26).
+
+A service grant can name a platform capability instead of a service: `sprite.fork`, `sprite.destroy`, `sprite.exec` and others. Two grants, `sprite.fork` and `sprite.destroy` from label `gate` to label `llm`, let the gate Sprite call `POST /v1/sprites/<name>/control/fork` (body `{"id":"<checkpoint>","new_sprite_name":"..."}`) on its local socket `/.sprite/api.sock`, and run `sprite-env sprite destroy <name>`. Nothing holds a token.
+
+| From inside | Action | Result |
+|---|---|---|
+| gate Sprite | fork the llm Sprite | 200; the fork has label `llm` and the deny-all egress policy |
+| gate Sprite | fork itself | 403 |
+| gate Sprite | destroy itself | 403 |
+| gate Sprite | run a command in the fork (no `sprite.exec` grant) | 403 |
+| gate Sprite | destroy the fork | done |
+| llm Sprite (no `gate` label) | fork itself | 403 |
+
+Each capability is granted on its own, and only towards the labels named. Timing inside Fly's network, over two runs of three:
+
+| Step | Seconds |
+|---|---|
+| fork | 0.96 – 2.27 |
+| first call to the fork's service through a grant (it boots and starts the service) | 2.42 – 2.88 |
+| destroy | 0.13 – 0.48 |
+| **total, fork to destroyed** | **3.86 – 5.35** |
+
+So the Gate can give every email its own new computer in about 4–5 seconds and throw it away afterwards. A fork still gets no spend limit, and no capability grant can set one. The Gate therefore destroys each fork as soon as the reply is in, and sweeps away any fork that is left over.
+
+**Also learned Dec 26:**
+- **A Sprites API token can't sit in a connector.** A Custom API connector pointing at `https://api.sprites.dev` answers `403 {"error":"blocked: base URL targets the Sprites API itself"}` (tested with a placeholder credential, then deleted). Lifecycle grants are the way.
+- **The privileges policy is about Linux capabilities**, not Sprite control: `{"profile":"minimal|standard|privileged","noNewPrivileges":true,"devices":[...]}`. Day 1's format guesses were wrong, so the self-escalation check is still to do.
+- **The guest bridge also has a mailbox** (`/v1/mailbox/deliver|receive|ack|stats`), which is not explored yet.
+
 **Inside a Sprite** (`probe.sh`): Ubuntu, Python 3.14.8, Node 26.10, uv 0.12, jq 1.8, curl 8.18 and git 2.53. `sprite-env` covers checkpoints, services, automations, connectors, policy (including a network audit) and token attenuation.
