@@ -193,3 +193,14 @@ def test_attacker_filenames_are_made_safe(tmp_path):
     gate.poll()
     assert b.uploads[0]["name"] == "_.._payload.pdf"
     assert b.uploads[0]["folder"] == b.paths["451/Inbox/Documents"]
+
+
+def test_mail_from_the_agents_own_address_is_ignored(tmp_path):
+    own = {**INVOICE, "message_id": "<self@agentmail.to>", "from": "Snowglobe <bot@agentmail.to>",
+           "authentication_results": passed("agentmail.to")}
+    asked = []
+    gate, store, m, b, log, *_ = make_gate(tmp_path, [own], lambda mid, item: asked.append(mid), lambda req: asked.append(req))
+    gate.poll()
+    assert asked == [] and b.uploads == [] and m.replies == []
+    assert store.message("m1")["status"] == "ignored"
+    assert m.seen == ["<self@agentmail.to>"]

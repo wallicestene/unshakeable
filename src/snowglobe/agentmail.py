@@ -22,9 +22,17 @@ class AgentMail:
         self.ibase = f"{self.base}/inboxes/{urllib.parse.quote(inbox, safe='')}"
 
     def unseen(self, limit: int = 50) -> list[dict]:
-        """Recent messages not yet labelled as seen by Snowglobe, oldest first."""
+        """Received messages not yet labelled as seen by Snowglobe, oldest first.
+
+        The inbox also lists what it sent, its own replies included. Those are never
+        new mail: reading them back would let the agent answer itself in a loop.
+        """
         listing = net.get_json(f"{self.ibase}/messages?limit={int(limit)}")
-        items = [m for m in listing.get("messages", []) if SEEN not in (m.get("labels") or [])]
+        items = []
+        for m in listing.get("messages", []):
+            labels = m.get("labels") or []
+            if "received" in labels and "sent" not in labels and SEEN not in labels:
+                items.append(m)
         return sorted(items, key=lambda m: m.get("timestamp", ""))
 
     def message(self, message_id: str) -> dict:

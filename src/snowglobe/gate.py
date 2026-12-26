@@ -89,11 +89,16 @@ class Gate:
         raw = self.mail.message(agentmail_id)
         mid, new = self.store.add_message(agentmail_id, raw)
         row = self.store.message(mid)
-        if not new and row["status"] in ("done", "gave_up"):
+        if not new and row["status"] in ("done", "gave_up", "ignored"):
             self.mail.mark_seen(agentmail_id)
             return mid
         sender = mail.identify(raw, self.store.contacts())
         self.store.set_sender(mid, sender.address, sender.authenticated, sender.contact, sender.reason)
+        if sender.address and sender.address == self.cfg.inbox.lower():  # never read its own mail back
+            self.store.set_status(mid, "ignored")
+            self.audit.append("ignored", msg=mid, why="sent by the agent's own address")
+            self.mail.mark_seen(agentmail_id)
+            return mid
         self.audit.append(
             "received", msg=mid, sender=sender.address, authenticated=sender.authenticated,
             contact=sender.contact, why=sender.reason, attachments=len(raw.get("attachments") or []),

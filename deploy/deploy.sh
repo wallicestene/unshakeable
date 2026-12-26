@@ -76,7 +76,10 @@ fly sprites exec -o "$ORG" -s gate-main --timeout 300s --file deploy/owner.json:
    [ -x $HOME/venv/bin/python ] || uv venv -q $HOME/venv --python python3
    uv pip install -q --python $HOME/venv/bin/python "pydantic>=2.7,<3"
    cd /srv && SNOWGLOBE_DATA=$HOME/data $HOME/venv/bin/python -m snowglobe.run check'
-lock gate-main  # an allow rule for AgentMail's attachment host is added once it is known
+# The Gate reaches the connectors through the gateway and the other Sprites through grants.
+# Its only direct egress: downloading attachments from AgentMail's file host, GET only.
+echo '{"rules":[{"domain":"cdn.agentmail.to","action":"allow","methods":["GET"],"paths":["/attachments/*"]},{"domain":"*","action":"deny"}]}' |
+  fly sprites network-policy set -o "$ORG" gate-main --file - --yes
 fly sprites automations create -o "$ORG" gate-main poll --cron '* * * * *' --after sleep_if_woken --timeout 4m --exec -- \
   sh -c 'cd /srv && SNOWGLOBE_DATA=/home/sprite/data /home/sprite/venv/bin/python -m snowglobe.run poll >> /home/sprite/data/poll.log 2>&1'
 

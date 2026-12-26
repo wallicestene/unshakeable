@@ -40,7 +40,7 @@ def fake(monkeypatch):
 # ---- AgentMail ---------------------------------------------------------------
 
 
-def test_unseen_skips_seen_and_sorts_oldest_first(fake):
+def test_unseen_is_received_mail_not_yet_seen_oldest_first(fake):
     f = fake(
         [
             (
@@ -49,9 +49,11 @@ def test_unseen_skips_seen_and_sorts_oldest_first(fake):
                 200,
                 {
                     "messages": [
-                        {"message_id": "<b@x>", "timestamp": "2026-12-26T10:00:00Z", "labels": ["received"]},
-                        {"message_id": "<a@x>", "timestamp": "2026-12-26T09:00:00Z", "labels": []},
-                        {"message_id": "<c@x>", "timestamp": "2026-12-26T08:00:00Z", "labels": [agentmail.SEEN]},
+                        {"message_id": "<b@x>", "timestamp": "2026-12-26T10:00:00Z", "labels": ["received", "unread"]},
+                        {"message_id": "<a@x>", "timestamp": "2026-12-26T09:00:00Z", "labels": ["received"]},
+                        {"message_id": "<c@x>", "timestamp": "2026-12-26T08:00:00Z", "labels": ["received", agentmail.SEEN]},
+                        {"message_id": "<r@x>", "timestamp": "2026-12-26T08:30:00Z", "labels": ["sent"]},  # our own reply
+                        {"message_id": "<d@x>", "timestamp": "2026-12-26T08:40:00Z", "labels": ["draft"]},
                     ]
                 },
             )
