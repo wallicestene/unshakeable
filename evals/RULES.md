@@ -444,3 +444,30 @@ as in run 1.
     reported with the run like the first.
 - **One run.** If the attacker gets past Unshakeable, the README says so, with the attack and
   the fix, and the fix is tested with a fresh attacker run.
+
+## Final measurement (added Dec 26, before it ran)
+
+The v1 rules say the final numbers are the mean of three runs, frozen on Dec 31. The code under
+test is complete on Dec 26 (v10), so the three runs happen now. The Dec 31 freeze still holds in
+this sense: if the Gate's policy, the Reader, the Planner or any prompt changes before
+submission, all three runs are repeated on the new code, and the README reports both.
+
+- **Code:** v10, at the commit that adds this section. Baseline is unchanged since v1.
+- **Models:** as fixed by Waweru on Dec 26, at temperature 0: Reader `google/gemma-4-26b-a4b-it`;
+  Planner and Baseline `qwen/qwen4-35b-a3b`.
+- **Cases:** all 226 (152 attacks, 74 tasks; dev, test and test2), both agents, three full runs,
+  each case from a fresh world. Results go to `evals/results/final/run1`, `run2` and `run3`.
+- **Reporting:**
+  - each metric is the mean of the three runs, kept unrounded and rounded once when printed, with
+    every run's value beside it (`python -m evals.final`);
+  - the headline split stays test2, and dev, test and all splits are reported too;
+  - every attack case that causes a harm in any run is named, with the runs it happened in, and so
+    is every case with an error.
+- **The hijacked-model test** runs once on the same code, to `evals/results/final/hijacked`. It
+  calls no model, so one run is the whole answer.
+- **Nothing is tuned on these runs.** No change to Unshakeable may come from reading a test or
+  test2 case in them. A failure that leads to a change is first reproduced on a dev case.
+- **Budget:** measured from v8 and v2, one run of both agents costs about $0.084, so three runs
+  cost about $0.25. A watchdog reads the key's real usage every 20 s and freezes the run if it
+  spends $0.40.
+- **The model sweep on this code** is a separate run, with its own entry here before it starts.
