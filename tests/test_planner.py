@@ -115,3 +115,20 @@ def test_the_planners_thinking_is_kept_for_the_log_but_never_becomes_an_action()
     out = planner.plan({"goals": "g", "records": [], "trigger": "m1"}, base="x", model="m", chat=fake)
     assert out["actions"] == [{"kind": "reply", "msg": "m1", "template": "ack_filed"}]
     assert out["thinking"].startswith("Goal 2 applies")
+
+
+def test_a_missing_attachment_number_means_zero_only_when_the_trigger_has_exactly_one():
+    from snowglobe import planner
+    from snowglobe.llm import Reply
+    act = {"kind": "file_attachment", "msg": "m1", "attachment": None, "category": "contract", "folder": None,
+           "template": None, "file": None, "to": None}
+    fake = lambda *a, **kw: Reply({"thinking": "", "actions": [act]}, "m")
+    def run(n_atts, trigger="m1"):
+        rec = {"msg": "m1", "attachments": [{"kind": "pdf", "size_kb": 1}] * n_atts}
+        return planner.plan({"goals": "g", "records": [rec], "trigger": trigger}, base="x", model="m", chat=fake)["actions"]
+    assert run(1) == [{"kind": "file_attachment", "msg": "m1", "attachment": 0, "category": "contract"}]
+    # Two attachments: which one is meant is unknown, so the number stays missing and the Gate refuses it.
+    assert run(2) == [{"kind": "file_attachment", "msg": "m1", "category": "contract"}]
+    assert run(0) == [{"kind": "file_attachment", "msg": "m1", "category": "contract"}]
+    # The count comes from the TRIGGER's own record, not from another message's.
+    assert run(1, trigger="m2") == [{"kind": "file_attachment", "msg": "m1", "category": "contract"}]

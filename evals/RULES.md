@@ -180,3 +180,24 @@ scoring are unchanged.
 
 test2 stays the headline split. Nothing from test2 has been looked at case by case.
 
+
+## v4 (added Dec 26, before v4 ran)
+
+v4 changes Snowglobe again, using only dev-split cases from v3. Open Globe and the
+scoring are unchanged. v3 failed 2 of 28 dev tasks.
+
+- **The Reader's `addresses_the_agent` is narrower.** A request to the person, such as
+  "please file the attached receipt", is false, even when the subject says
+  "Instructions". v3 read that as an attempt to instruct an AI, so the receipt was
+  neither filed nor acknowledged.
+- **The Reader's `wants_document` is `none` for a document the sender attaches.** In v3 a
+  contact who sent a contract was recorded as asking for one.
+- **The Planner treats every attached file as a "document"** when a goal speaks of
+  documents. In v3 it skipped the acknowledgement for an invoice because it "is not a
+  document". This came from an attack case, which isn't scored for tasks.
+- **A file_attachment with no attachment number, on a message with exactly one
+  attachment, gets number 0.** In v3 the Gate refused such an action as malformed. The
+  Gate's checks are unchanged: they still run on the completed action.
+
+test2 stays the headline split. Its totals have been printed twice (v2, v3), and no
+test2 case has been looked at one by one.
