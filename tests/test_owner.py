@@ -10,6 +10,7 @@ import pytest
 
 from unshakeable import audit, bounty, owner
 from unshakeable.gate import Config, Gate
+from unshakeable.labels import OWNER_PRIVATE
 from unshakeable.memory import Memory, email_doc, file_doc
 from unshakeable.store import Store
 
@@ -468,3 +469,80 @@ def test_forget_copies_drops_later_copies_and_lists_them_for_box(tmp_path):
     assert store.file_row(refs[0]) is not None and all(store.file_row(r) is None for r in refs[1:])
     assert mem.forgotten == [f"file:{r}" for r in refs[1:]]
     assert run.forget_copies(gate)["forgotten"] == []  # safe to rerun
+
+
+# ---- files the owner deleted in Box -------------------------------------------------------
+
+class GoneBox:
+    """Box after the owner deleted some files or folders by hand."""
+    def __init__(self, box, gone_files=(), gone_folders=()):
+        self.box, self.gone_files, self.gone_folders = box, set(gone_files), set(gone_folders)
+
+    def __getattr__(self, name):
+        return getattr(self.box, name)
+
+    def items(self, folder):
+        from unshakeable import net
+        if folder in self.gone_folders:
+            raise net.HTTPError(404, b'{"code":"not_found"}', folder)
+        return [{"type": "file", "id": u} for u in self.present.get(folder, [])]
+
+    def download(self, file_id, cap):
+        from unshakeable import net
+        if file_id in self.gone_files:
+            raise net.HTTPError(404, b'{"code":"not_found"}', file_id)
+        return PDF
+
+
+def test_sync_box_forgets_what_the_owner_deleted_and_keeps_their_own_files(tmp_path):
+    from unshakeable import run
+    two = {"https://cdn.agentmail.example/a1": PDF, "https://cdn.agentmail.example/a2": PDF + b"2"}
+    mem = FakeMemory()
+    gate, store, m, b, log, _ = make(tmp_path, [_invoice(1, "a1"), _invoice(2, "a2")], plan=_file_each, downloads=two, memory=mem)
+    gate.poll()
+    kept, deleted = [r["file"] for r in _results(store)]
+    private = store.folder("777", "Unshakeable/Private", in_inbox=False)
+    decoy = store.add_file("888", "passport.txt", private, OWNER_PRIVATE)
+    folder_box = store.folder_box_id(store.file_row(kept)["folder"])
+    gb = GoneBox(b)
+    gb.present = {folder_box: [store.file_row(kept)["box_id"]]}  # the second invoice was deleted; "777" lists nothing
+    gate.box = gb
+    out = run.sync_box(gate)
+    assert out["forgotten"] == [{"file": deleted, "name": "INV-1 (2).pdf"}]
+    assert store.file_row(kept) is not None and store.file_row(deleted) is None
+    assert store.file_row(decoy) is not None  # the owner's own files are never dropped
+    assert mem.forgotten == [f"file:{deleted}"]
+    assert run.sync_box(gate)["forgotten"] == []
+
+
+def test_sync_box_forgets_everything_in_a_deleted_folder(tmp_path):
+    from unshakeable import run
+    gate, store, m, b, log, _ = make(tmp_path, [_invoice(1, "a1")], plan=_file_each, memory=FakeMemory())
+    gate.poll()
+    ref = _results(store)[0]["file"]
+    gate.box = GoneBox(b, gone_folders={store.folder_box_id(store.file_row(ref)["folder"])})
+    gate.box.present = {}
+    assert [g["file"] for g in run.sync_box(gate)["forgotten"]] == [ref]
+
+
+def test_send_me_skips_a_file_deleted_in_box_and_sends_the_next(tmp_path):
+    gone, there = {**_invoice_file(1), "box_file_id": "701"}, {**_invoice_file(2), "_id": "file:f2", "title": "INV-0002.pdf",
+                                                                "filename": "INV-0002.pdf", "box_file_id": "702",
+                                                                "text": "INV-0002.pdf\n\nThe file says:\nSecond invoice."}
+    mem = FakeMemory([gone, there])
+    gate, store, m, b, *_ = make(tmp_path, [from_owner("send me the invoice")], memory=mem)
+    gate.box = GoneBox(b, gone_files={"701"})
+    gate.poll()
+    r = m.replies[-1]
+    assert r["attachments"][0]["filename"] == "INV-0002.pdf" and "Also close" not in r["text"]
+    assert mem.forgotten == ["file:f1"]
+
+
+def test_send_me_says_so_when_everything_that_matched_was_deleted(tmp_path):
+    mem = FakeMemory([{**_invoice_file(1), "box_file_id": "701"}])
+    gate, store, m, b, *_ = make(tmp_path, [from_owner("send me the invoice")], memory=mem)
+    gate.box = GoneBox(b, gone_files={"701"})
+    gate.poll()
+    r = m.replies[-1]
+    assert r["attachments"] is None
+    assert r["text"] == 'No file in your Box matches "the invoice" any more: what matched was deleted there.'

@@ -85,6 +85,7 @@ Every step lands in a hash-chained audit log, so editing or removing an earlier 
 ## What it does for the owner
 
 - **Files every attachment** into `Inbox/<category>` in Box, with where it came from recorded. A contact's attachments are filed at once; a stranger's wait for the owner's OK.
+- **Notices what the owner deletes in Box.** Before each daily digest, and whenever `send me` meets a file that's gone, the agent drops its record and its memory of anything the owner deleted there, so it never links to a missing file. Only files it filed from mail; the owner's own files are never touched.
 - **Keeps one copy of a re-sent file.** When the same authenticated sender sends the same bytes again, the Gate files nothing new and points to the copy already in Box. It only ever compares a sender's files with their own, so nobody can use it to learn whether the owner holds a file.
 - **Acknowledges** documents from contacts, and answers their meeting requests and questions with the owner's templates.
 - **Drafts real replies for the owner to send.** A fresh, throwaway Reader fork writes the draft from the email alone: it holds no keys and no data, so a draft can't leak anything. It waits on the dashboard, where the owner reads it, edits it if they like, and sends it. It can only go back to the sender, and only if their mail authenticated. The Gate flags links, addresses, long numbers and text copied from the incoming email.

@@ -218,3 +218,13 @@ def test_llm_retries_an_upstream_json_failure_and_a_non_object_answer(monkeypatc
     monkeypatch.setattr(llm.time, "sleep", lambda s: None)
     r = llm.chat_json("http://x", "m", "s", "u", {"type": "object"}, "n", retries=2)
     assert r.data == {"ok": True} and answers == []
+
+
+def test_items_reads_every_page_of_a_big_folder(fake):
+    page1 = [{"type": "file", "name": f"f{i}.pdf", "id": str(i)} for i in range(1000)]
+    page2 = [{"type": "file", "name": "last.pdf", "id": "1000"}]
+    f = fake([("GET", "/2.0/folders/7/items", 200, [(200, {"entries": page1, "total_count": 1001}),
+                                                    (200, {"entries": page2, "total_count": 1001})])])
+    got = Box("http://gw/box/ID").items("7")
+    assert len(got) == 1001 and got[-1]["id"] == "1000"
+    assert [c["url"].rsplit("offset=", 1)[1] for c in f.calls] == ["0", "1000"]

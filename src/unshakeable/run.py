@@ -135,12 +135,14 @@ def remember_all(gate: Gate) -> dict:
 
 
 def send_digest(gate: Gate) -> dict:
-    """Write the last 24 hours into Box (Unshakeable/Digests) and mail it to the owner."""
+    """Write the last 24 hours into Box (Unshakeable/Digests) and mail it to the owner. Files
+    the owner deleted in Box are forgotten first, so the digest never links to them."""
+    synced = sync_box(gate)
     text = owner.digest(gate)
     day = time.strftime("%Y-%m-%d", time.gmtime())
     folder = gate.box.ensure_path(gate.cfg.box_root, ["Digests"])
     box_id = gate.box.upload_new(folder, f"digest-{day}.txt", text.encode(), "text/plain")
-    out = {"box_id": box_id}
+    out = {"box_id": box_id, "forgotten": len(synced["forgotten"])}
     if gate.cfg.owner_address:
         key = AgentMail.idempotency_key("digest", day)
         gate.mail.send(gate.cfg.owner_address, f"Your Unshakeable digest, {day}", text + f"\n\nIn your Box: https://app.box.com/file/{box_id}", key)
@@ -196,6 +198,32 @@ def hash_files(gate: Gate) -> dict:
     return {"hashed": hashed, "renamed": renamed, "copies": copies}
 
 
+def sync_box(gate: Gate) -> dict:
+    """Forget files the owner deleted in Box, or whose folder they deleted, so search, the
+    digest and "send me" never point at something gone. Only files the agent filed from mail;
+    the owner's own files (the bounty's decoys among them) are never dropped. Reads Box."""
+    present: dict[str, set] = {}
+    gone = []
+    for f in gate.store.db.execute("SELECT * FROM files WHERE msg IS NOT NULL ORDER BY num"):
+        folder_box = gate.store.folder_box_id(f["folder"])
+        if folder_box not in present:
+            try:
+                present[folder_box] = {e.get("id") for e in gate.box.items(folder_box)}
+            except net.HTTPError as e:
+                if e.status != 404:
+                    raise
+                present[folder_box] = set()  # the folder itself was deleted
+        if f["box_id"] not in present[folder_box]:
+            gone.append({"file": f"f{f['num']}", "name": f["name"]})
+    for g in gone:
+        gate.store.drop_file(g["file"])
+    if gone and gate.memory is not None:
+        gate.memory.forget(f"file:{g['file']}" for g in gone)
+    if gone:
+        gate.audit.append("deleted_in_box", files=[g["file"] for g in gone])
+    return {"forgotten": gone}
+
+
 def forget_copies(gate: Gate) -> dict:
     """Files the agent filed twice before it checked for copies: the same bytes, the same
     folder, the same authenticated sender. Drops the later records and their memory documents
@@ -221,7 +249,7 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="unshakeable")
     ap.add_argument("command", choices=["poll", "check", "retry", "pause", "resume", "bounty-setup", "bounty-open",
                                         "memory-setup", "remember-all", "digest", "mirror", "hash-files",
-                                        "forget-copies"])
+                                        "forget-copies", "sync-box"])
     ap.add_argument("--config", default=str(DATA / "owner.json"))
     args = ap.parse_args(argv)
     cfg, raw = load_config(Path(args.config))
@@ -276,6 +304,8 @@ def main(argv=None) -> None:
             out = hash_files(gate)
         elif args.command == "forget-copies":
             out = forget_copies(gate)
+        elif args.command == "sync-box":
+            out = sync_box(gate)
         else:
             out = {"retried": gate.retry_failed()}
     print(json.dumps(out))

@@ -30,6 +30,7 @@ from collections import Counter
 from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 from . import agentmail as am
+from . import net
 
 if TYPE_CHECKING:  # pragma: no cover
     from .gate import Gate
@@ -303,9 +304,29 @@ def handle(gate: "Gate", mid: str, raw: Mapping[str, Any]) -> dict:
         if not matches:
             text = f'No filed file matches "{arg}".'
         else:
-            groups = dedupe(matches)
-            best = groups[0][0]
-            data = gate.box.download(best["box_file_id"], MAX_FILE)
+            groups, deleted, best, data = dedupe(matches), [], None, b""
+            for m, _ in groups:
+                try:
+                    data = gate.box.download(m["box_file_id"], MAX_FILE)
+                except net.HTTPError as e:
+                    if e.status != 404:
+                        raise
+                    deleted.append(m)  # deleted in Box since it was filed: forget it, try the next
+                    continue
+                best = m
+                break
+            if deleted:
+                refs = [str(m.get("_id", "")).split(":", 1)[-1] for m in deleted]
+                for ref in refs:
+                    if re.fullmatch(r"f\d+", ref):
+                        gate.store.drop_file(ref)
+                gate.memory.forget(m.get("_id") for m in deleted)
+                gate.audit.append("deleted_in_box", files=refs)
+                result["deleted_in_box"] = len(deleted)
+                groups = [(m, n) for m, n in groups if m not in deleted]
+        if matches and best is None:
+            text = f'No file in your Box matches "{arg}" any more: what matched was deleted there.'
+        elif matches:
             name = best.get("filename") or best.get("title") or "file"
             attachments = [{"filename": name, "content_type": mimetypes.guess_type(name)[0] or "application/octet-stream",
                             "content": base64.b64encode(data).decode()}]
@@ -313,9 +334,10 @@ def handle(gate: "Gate", mid: str, raw: Mapping[str, Any]) -> dict:
             snip = _snippet(best)
             if snip:
                 text += f"\n\nIt says: \"{snip}\""
-            if len(groups) > 1:
+            others = [m for m, _ in groups if m is not best][:3]
+            if others:
                 text += "\n\nAlso close:\n" + "\n".join(
-                    f"- {m.get('title')}, from {_who(m)}, {_day(m.get('received'))}" for m, _ in groups[1:4])
+                    f"- {m.get('title')}, from {_who(m)}, {_day(m.get('received'))}" for m in others)
             result["sent_file"] = best.get("_id")
     else:
         matches = gate.memory.search(arg, top_k=12)

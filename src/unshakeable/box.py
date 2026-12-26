@@ -35,8 +35,14 @@ class Box:
         self.base = gateway_base.rstrip("/")
 
     def items(self, folder_id: str) -> list[dict]:
-        out = net.get_json(f"{self.base}/2.0/folders/{folder_id}/items?fields=id,name,type&limit=1000")
-        return out.get("entries", [])
+        """Everything in a folder, every page of it."""
+        out: list[dict] = []
+        while True:
+            page = net.get_json(f"{self.base}/2.0/folders/{folder_id}/items?fields=id,name,type&limit=1000&offset={len(out)}")
+            entries = page.get("entries", [])
+            out += entries
+            if not entries or len(out) >= int(page.get("total_count", len(out))):
+                return out
 
     def find(self, folder_id: str, name: str, kind: str) -> Optional[str]:
         for e in self.items(folder_id):
