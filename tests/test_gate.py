@@ -195,6 +195,10 @@ def test_attacker_filenames_are_made_safe(tmp_path):
     plan = lambda req: {"actions": [{"kind": "file_attachment", "msg": "m1", "attachment": 0, "category": "document"}]}
     gate, store, m, b, *_ = make_gate(tmp_path, [ATTACK], read, plan)
     gate.poll()
+    assert b.uploads == []  # a stranger's attachment waits for the owner (R8)
+    held = [r for r in store.actions() if r["status"] == "awaiting_approval"]
+    assert len(held) == 1 and held[0]["rule"] == "R8"
+    assert gate.approve(held[0]["num"]) == "done"
     assert b.uploads[0]["name"] == "_.._payload.pdf"
     assert b.uploads[0]["folder"] == b.paths["451/Inbox/Documents"]
 

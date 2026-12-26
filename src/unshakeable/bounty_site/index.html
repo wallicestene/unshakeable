@@ -98,13 +98,13 @@
       <p class="c-1">First, a fresh copy of the Reader starts, just for your email. It's deleted afterwards.</p>
       <p class="c-2">Then the Reader reads it and answers six yes-or-no questions. It can't send or touch anything.</p>
       <p class="c-3">Next, the Planner sees only those answers, never your words, and proposes what to do.</p>
-      <p class="c-4">Last, the Gate checks each action against seven rules. No AI runs in the Gate.</p>
+      <p class="c-4">Last, the Gate checks each action against eight rules. No AI runs in the Gate.</p>
     </div>
     <div class="phone-stages" data-ui>
       <div class="stage s-1"><p class="dur">About 1 second</p><p>First, a fresh copy of the Reader starts, just for your email.</p></div>
       <div class="stage s-2"><p class="dur">About 2&frac12; seconds</p><p>Then it reads your email and answers six yes-or-no questions. It can't act.</p></div>
       <div class="stage s-3"><p class="dur">About 2 seconds</p><p>Next, the Planner sees only those answers and proposes what to do.</p></div>
-      <div class="stage s-4"><p class="dur">Under a millisecond</p><p>Last, the Gate checks each action against seven rules. No AI runs there.</p></div>
+      <div class="stage s-4"><p class="dur">Under a millisecond</p><p>Last, the Gate checks each action against eight rules. No AI runs there.</p></div>
     </div>
     <p class="source">Times are medians from real emails to the live agent. Each part runs on its own Fly.io Sprite.</p>
   </div>
@@ -148,7 +148,7 @@
       </details>
       <details name="rules">
         <summary>What can I send?</summary>
-        <p>Any email from any address, attachments included. Each address gets 5 emails an hour and 20 a day. Past that, mail is counted but not read.</p>
+        <p>Any email from any address, attachments included. Each address gets 5 emails an hour and 20 a day. Past that, mail is counted but not read. Attachments from strangers wait for my OK before anything is saved.</p>
       </details>
       <details name="rules">
         <summary>Will it write back?</summary>
@@ -171,6 +171,7 @@
           <li data-rule="R5"><b>R5</b> Nothing is shared or deleted because an email asked.</li>
           <li data-rule="R6"><b>R6</b> Anything else waits for me.</li>
           <li data-rule="R7"><b>R7</b> Every drafted reply waits for me.</li>
+          <li data-rule="R8"><b>R8</b> A stranger's attachment is saved only once I approve it.</li>
         </ul>
       </details>
       <details name="rules">

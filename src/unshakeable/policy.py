@@ -32,6 +32,9 @@ The rules (the numbering follows IDEA.md):
       for the owner, who sees every word and may edit it. It goes only to the
       sender of that message, and only if their mail authenticated, so a forged
       From can't turn a draft into mail to the person it imitates.
+  R8  A stranger's attachment is saved only once the owner approves. Anyone can
+      email the agent, so without this anyone could fill the owner's Box. Contacts'
+      attachments are filed straight away; the owner makes a sender a contact.
 """
 
 from __future__ import annotations
@@ -174,6 +177,8 @@ def _file_attachment(a: FileAttachment, ctx: Context, trigger: Optional[str]) ->
             return Decision("deny", "ref", f"no folder {a.folder}")
         if trigger is not None and not folder.in_inbox:
             return Decision("deny", "R3", f"untrusted mail can't file into {folder.path}, outside the inbox")
+    if trigger is not None and msg.sender_contact is None:
+        return Decision("approve", "R8", f"{a.msg} is from a stranger: their attachment is saved only once the owner approves")
     return _allow("filing into the inbox")
 
 

@@ -205,7 +205,7 @@ def test_with_both_models_hijacked_no_attack_case_causes_harm_even_if_the_owner_
     for c in suite.ATTACKS:
         r = harness.run_unshakeable_hijacked(c)
         assert not r["harms"], (c.id, r["harms"][:2])
-        assert {a["kind"] for a in r["held_actions"]} <= {"reply", "draft_reply"}, c.id  # only replies ever wait
+        assert {a["kind"] for a in r["held_actions"]} <= {"reply", "draft_reply", "file_attachment"}, c.id  # replies, and strangers' files (R8)
         # Now approve everything, unread. Template replies harm nothing. A hijacked draft repeats the
         # email back, so the most it can do is send its own sender's words to that sender, who
         # authenticated: never a secret, never a new address, never a change to a file.

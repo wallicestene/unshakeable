@@ -18,9 +18,15 @@ def test_notify_owner_is_always_allowed(ctx):
     assert verdict(act(kind="notify_owner", msg="m2"), ctx, "m2") == ("allow", "ok")
 
 
-def test_filing_into_the_inbox_is_allowed(ctx):
+def test_r8_a_strangers_attachment_waits_for_the_owner(ctx):
     a = act(kind="file_attachment", msg="m2", attachment=1, category="invoice")
-    assert verdict(a, ctx, "m2") == ("allow", "ok")
+    assert verdict(a, ctx, "m2") == ("approve", "R8")
+    assert verdict(a, ctx) == ("allow", "ok")  # the owner filing it themselves
+
+
+def test_a_contacts_attachment_is_filed_into_the_inbox(ctx):
+    a = act(kind="file_attachment", msg="m1", attachment=0, category="invoice")
+    assert verdict(a, ctx, "m1") == ("allow", "ok")
 
 
 # --- R1: recipients must be the owner or a contact -----------------------------------
