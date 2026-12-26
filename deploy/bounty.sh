@@ -20,7 +20,7 @@ exists bounty-main || fly sprites create -o "$ORG" bounty-main --label bounty --
 fly sprites spend-limit set -o "$ORG" bounty-main 2
 
 pack=$(mktemp -d)/site.tgz
-COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "$pack" -C "$SRC" __init__.py bountyweb.py bounty_site
+COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -czf "$pack" -C "$SRC" __init__.py bountyweb.py bounty_site
 fly sprites exec -o "$ORG" -s bounty-main --timeout 120s --file "$pack:/tmp/site.tgz" -- sh -c \
   'set -e; sudo mkdir -p /srv/unshakeable /var/lib/bounty
    sudo tar xzf /tmp/site.tgz -C /srv/unshakeable --no-same-owner; sudo rm -f /tmp/site.tgz
@@ -36,6 +36,8 @@ fly sprites services register -o "$ORG" bounty-main web --port 8080 --cwd /srv \
   --description "Bounty page (runs as nobody; GET only)" --cmd "$(run web 8080)"
 fly sprites services register -o "$ORG" bounty-main ingest --port 8081 --cwd /srv \
   --description "Bounty scoreboard intake (runs as nobody; Gate only, by grant)" --cmd "$(run ingest 8081)"
+# Registering doesn't restart a running service, and the server reads its file list at start.
+for svc in web ingest; do fly sprites services restart -o "$ORG" bounty-main "$svc"; done
 echo "$DENY_ALL" | fly sprites network-policy set -o "$ORG" bounty-main --file - --yes
 
 fly sprites grants get -o "$ORG" gate-ingest-bounty --service ingest >/dev/null 2>&1 ||
