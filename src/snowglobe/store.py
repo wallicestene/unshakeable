@@ -151,6 +151,9 @@ class Store:
     def finish_action(self, num: int, status: str, result: Any = None) -> None:
         self.db.execute("UPDATE actions SET status = ?, result = ? WHERE num = ?", (status, json.dumps(result), num))
 
+    def action(self, num: int) -> Optional[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM actions WHERE num = ?", (num,)).fetchone()
+
     def actions(self, msg: Optional[str] = None) -> list[sqlite3.Row]:
         if msg is None:
             return list(self.db.execute("SELECT * FROM actions ORDER BY num"))

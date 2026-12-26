@@ -257,3 +257,45 @@ def test_agentmail_spam_verdict_is_logged_but_not_shown_to_the_planner(tmp_path)
     first = json.loads(log.path.read_text().splitlines()[0])
     assert first["event"] == "received" and first["data"]["provider"]["spam"] is True
     assert "spam" not in json.dumps(seen["records"][0]["sender"]) and "provider" not in json.dumps(seen)
+
+
+def _held_stranger_reply(tmp_path):
+    read = lambda mid, item: {"reading": reading(category="question", asks_for=["reply"])}
+    plan = lambda req: {"actions": [{"kind": "reply", "msg": "m1", "template": "will_reply_soon"},
+                                    {"kind": "delete_file", "file": "f1"}]}
+    question = {**ATTACK, "subject": "A question", "text": "When are you free?", "attachments": []}
+    gate, store, m, b, log, *_ = make_gate(tmp_path, [question], read, plan)
+    gate.poll()
+    held = [a for a in store.actions() if a["status"] == "awaiting_approval"]
+    refused = [a for a in store.actions() if a["status"] == "refused"]
+    assert len(held) == 1 and len(refused) == 1
+    return gate, store, m, log, held[0]["num"], refused[0]["num"]
+
+
+def test_owner_approval_runs_a_held_reply_after_a_fresh_check(tmp_path):
+    gate, store, m, log, held, _ = _held_stranger_reply(tmp_path)
+    assert m.replies == []
+    assert gate.approve(held) == "done"
+    assert [r["to"] for r in m.replies] == ["mallory@evil.example"]  # the checked From, never Reply-To
+    assert store.action(held)["status"] == "done"
+    with pytest.raises(ValueError):
+        gate.approve(held)  # once only
+    events = [json.loads(line)["event"] for line in log.path.read_text().splitlines()]
+    assert "approved" in events and audit.verify(log.path)[0]
+
+
+def test_refused_actions_cannot_be_approved_and_declines_are_logged(tmp_path):
+    gate, store, m, log, held, refused = _held_stranger_reply(tmp_path)
+    with pytest.raises(ValueError):
+        gate.approve(refused)
+    assert gate.decline(held) == "declined"
+    assert m.replies == [] and store.action(held)["status"] == "declined"
+    with pytest.raises(ValueError):
+        gate.approve(held)
+
+
+def test_an_approval_is_refused_if_the_policy_now_says_no(tmp_path):
+    gate, store, m, log, held, _ = _held_stranger_reply(tmp_path)
+    store.db.execute("UPDATE messages SET sender = ?", ("unknown@invalid",))  # the sender no longer checks out
+    assert gate.approve(held) == "refused"
+    assert m.replies == []

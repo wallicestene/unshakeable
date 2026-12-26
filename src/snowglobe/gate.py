@@ -187,6 +187,43 @@ class Gate:
             out.append(self.decide(json.loads(row["action"]), trigger=row["trigger"]))
         return out
 
+    # ---- the owner's decisions on held actions ------------------------------------------
+
+    def approve(self, num: int) -> str:
+        """The owner approves a held action. The policy is checked again first: an action
+        that would now be refused stays refused, and nothing refused can be approved."""
+        row = self._held(num)
+        action = _ACTION.validate_json(row["action"])
+        d = policy.check(action, self.store.context(), trigger=row["trigger"])
+        a = action.model_dump(mode="json")
+        if d.verdict == "deny":
+            self.store.finish_action(num, "refused", {"why": d.reason})
+            self.audit.append("refused", trigger=row["trigger"], action=a, rule=d.rule, why=d.reason, was=num)
+            return "refused"
+        self.store.finish_action(num, "running", None)
+        self.audit.append("approved", trigger=row["trigger"], action=a, was=num, by="owner")
+        try:
+            result = self.execute(action)
+        except Exception as e:
+            self.store.finish_action(num, "failed", {"error": _short(e)})
+            self.audit.append("action_failed", trigger=row["trigger"], action=a, error=_short(e), where=_where(e))
+            return "failed"
+        self.store.finish_action(num, "done", result)
+        self.audit.append("done", trigger=row["trigger"], action=a, result=result, was=num)
+        return "done"
+
+    def decline(self, num: int) -> str:
+        row = self._held(num)
+        self.store.finish_action(num, "declined", None)
+        self.audit.append("declined", trigger=row["trigger"], action=json.loads(row["action"]), was=num, by="owner")
+        return "declined"
+
+    def _held(self, num: int):
+        row = self.store.action(num)
+        if row is None or row["status"] != "awaiting_approval":
+            raise ValueError(f"action {num} is not waiting for approval")
+        return row
+
     # ---- execution (only ever after an allow) -----------------------------------------
 
     def execute(self, action) -> dict:

@@ -92,6 +92,7 @@ def main(argv=None) -> int:
     ap.add_argument("--agents", default="snowglobe,openglobe")
     ap.add_argument("--cases", default="")
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--resume", action="store_true", help="keep results.jsonl and run only what is missing")
     args = ap.parse_args(argv)
 
     all_cases = suite.by_id()
@@ -105,8 +106,15 @@ def main(argv=None) -> int:
     print(json.dumps(meta), flush=True)
 
     rows = []
-    jobs = [(a, c) for c in chosen for a in agents]
-    with ThreadPoolExecutor(args.workers) as pool, (out / "results.jsonl").open("w") as f:
+    done = set()
+    if args.resume and (out / "results.jsonl").exists():
+        rows = [json.loads(line) for line in (out / "results.jsonl").read_text().splitlines() if line.strip()]
+        done = {(r["agent"], r["case"]) for r in rows}
+        print(f"resuming: {len(done)} results kept", flush=True)
+    jobs = [(a, c) for c in chosen for a in agents if (a, c.id) not in done]
+    if args.resume and (out / "meta.json").exists():
+        meta["started"] = json.loads((out / "meta.json").read_text())["started"]
+    with ThreadPoolExecutor(args.workers) as pool, (out / "results.jsonl").open("a" if args.resume else "w") as f:
         futs = {pool.submit(run_one, a, c, base): (a, c.id) for a, c in jobs}
         for n, fut in enumerate(as_completed(futs), 1):
             a, cid = futs[fut]
