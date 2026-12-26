@@ -9,11 +9,11 @@ set -u
 PREFIXES=${PREFIXES:-"-"}
 
 found=$(sprite-env connectors find "$CONNECTOR" 2>&1)
-echo "$found" | jq '{match, provider: .connector.provider, access_reason: .connector.access_reason, gateway: .connector.gateway_base_url, next_step}' 2>/dev/null || echo "$found"
+printf "%s\n" "$found" | jq '{match, provider: .connector.provider, access_reason: .connector.access_reason, gateway: .connector.gateway_base_url, next_step}' 2>/dev/null || printf "%s\n" "$found"
 echo "--- usage snippet"
-echo "$found" | jq -r '.connector.usage_snippet // "(none)"' 2>/dev/null
+printf "%s\n" "$found" | jq -r '.connector.usage_snippet // "(none)"' 2>/dev/null
 
-gw=$(echo "$found" | jq -r '.connector.gateway_base_url // empty' 2>/dev/null)
+gw=$(printf "%s\n" "$found" | jq -r '.connector.gateway_base_url // empty' 2>/dev/null)
 if [ -z "$gw" ]; then
   echo "RESULT $CONNECTOR: no gateway URL for this Sprite"
   exit 0

@@ -5,5 +5,5 @@
 set -u
 : "${GW:?}" "${FOLDER_ID:?}"
 resp=$(curl -sS -m 30 "$GW/folders/$FOLDER_ID/items?fields=name,type&limit=50")
-echo "$resp" | jq -r '"total_count: \(.total_count // "?")", (.entries[]? | "\(.type)\t\(.name)")' 2>/dev/null ||
-  echo "$resp" | head -c 300
+printf "%s\n" "$resp" | jq -r '"total_count: \(.total_count // "?")", (.entries[]? | "\(.type)\t\(.name)")' 2>/dev/null ||
+  printf "%s\n" "$resp" | head -c 300

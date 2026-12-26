@@ -74,6 +74,20 @@ Still open: `sprite-env policy privileges set` rejected each format we tried wit
 - **A fork does not inherit its parent's spend limit**, so whoever forks must set one.
 - The org is on the Developer plan, so a 4th Sprite was created with no limit hit. That leaves open whether forks count toward the Free plan's 3.
 
-**Spikes 1, 2 and 6: not run yet.** The org had no connectors. OpenRouter isn't offered to this org, so it goes in as a Custom API connector (`https://openrouter.ai/api/v1`, Bearer header).
+**Spike 1: an LLM through the gateway, from a locked Sprite. Passed.**
+
+- OpenRouter isn't offered to this org, so it is a Custom API connector (`https://openrouter.ai/api/v1`, Bearer header, policy `{"sprite_labels":["llm"]}`).
+- Setup: the llm Sprite still had its deny-all egress policy, and holds no key.
+- `GET <gateway>/models` returned 200. `POST <gateway>/chat/completions` to `meta-llama/llama-3.1-8b-instruct` replied "Pong." in 242 ms, for $0.0000024.
+
+**Spike 6: connector refusal. OpenRouter part passed; Box and AgentMail wait on those connectors.**
+
+| Caller | Expected | Result |
+|---|---|---|
+| gate Sprite (label `gate`) → OpenRouter gateway | refused | `403 {"error":"sprite is missing required labels: llm"}` |
+| gate Sprite looks the connector up | not offered | `match: none`: the connector isn't even listed to it |
+| the laptop → gateway URL | unreachable | `sprite.internal` doesn't resolve outside a Sprite |
+
+**Spike 2: not run yet** (Box).
 
 **Inside a Sprite** (`probe.sh`): Ubuntu, Python 3.14.8, Node 26.10, uv 0.12, jq 1.8, curl 8.18 and git 2.53. `sprite-env` covers checkpoints, services, automations, connectors, policy (including a network audit) and token attenuation.
