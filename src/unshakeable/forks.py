@@ -113,6 +113,12 @@ class ReaderPool:
         """Fork, draft a reply, destroy: a fresh fork, so the draft starts from the clean template too."""
         return self._once(msg_id, item, "draft", "d")
 
+    def extract(self, box_id: str, data_b64: str) -> dict:
+        """Fork, pull the words out of one Library file, destroy. The Gate never opens a file."""
+        if not str(box_id).isdigit():
+            raise ValueError("a Box file id is digits")
+        return self._once(str(box_id), {"data": data_b64}, "extract", "x")
+
     def _once(self, msg_id: str, item: Mapping[str, Any], path: str, job: str) -> dict:
         name = self.fork_name(msg_id, job)
         timings: dict[str, float] = {}
@@ -138,7 +144,7 @@ class ReaderPool:
         gone = []
         now = self.clock()
         for name in self.life.granted_names(self.prefix):
-            m = re.match(rf"^{re.escape(self.prefix)}\d+-(\d+)$", name)
+            m = re.match(rf"^{re.escape(self.prefix)}\d+[a-z]?-(\d+)$", name)  # read, d: draft, x: extract
             if m and now - int(m.group(1)) > max_age_s:
                 try:
                     self.life.destroy(name)

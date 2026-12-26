@@ -8,7 +8,10 @@ requires-python = ">=3.12"
 dependencies = ["pydantic>=2.7,<3"]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "pypdf>=5",
+    "pytest>=8",
+]
 
 [build-system]
 requires = ["hatchling"]

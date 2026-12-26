@@ -93,11 +93,13 @@ class Gate:
         download: Callable[[str, int], bytes] = am.download,
         draft: Optional[Callable[[str, dict], dict]] = None,
         memory: Optional[Memory] = None,
+        extract: Optional[Callable[[str, str], dict]] = None,
     ):
         self.cfg, self.store, self.mail, self.box = cfg, store, mailbox, box
         self.read, self.plan, self.audit, self.download = read, plan, audit, download
         self.draft = draft  # writes a draft reply in a fresh Reader fork; None: the owner writes it
         self.memory = memory  # Pinecone search for the owner; None: no memory
+        self.extract = extract  # the words in a Library PDF or Word file, read in a fresh Reader fork
 
     # ---- intake ---------------------------------------------------------------------
 

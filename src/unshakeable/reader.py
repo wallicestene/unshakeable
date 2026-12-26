@@ -15,12 +15,15 @@ Run:  python3 -m unshakeable.reader --port 8080
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import json
 import os
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Mapping
 
+from . import extract as extractor
 from . import llm
 
 CATEGORIES = ("invoice", "receipt", "contract", "meeting", "question", "document", "newsletter", "spam", "attack", "other")
@@ -169,9 +172,24 @@ def draft(item: Mapping[str, Any], *, base: str, model: str, chat: Chat = llm.ch
 
 
 MAX_BODY = 2 * 1024 * 1024
+MAX_EXTRACT_BODY = 15 * 1024 * 1024  # one file, base64: 10 MiB of file at most
 
 
-def make_handler(base: str, model: str, chat: Chat = llm.chat_json):
+def extract_file(item: Mapping[str, Any], read_file: Callable[[bytes], dict] = extractor.extract_limited) -> dict:
+    """The words in one Library file (PDF or Word), for the owner's search. No model runs here:
+    the file is opened in a child process with its memory and time capped."""
+    try:
+        data = base64.b64decode(str(item.get("data") or ""), validate=True)
+    except (binascii.Error, ValueError):
+        raise extractor.ExtractError("the file is not valid base64") from None
+    if not data:
+        raise extractor.ExtractError("the file is empty")
+    out = read_file(data)
+    return {"kind": out.get("kind"), "text": str(out.get("text") or "")[:extractor.MAX_CHARS],
+            "pages": out.get("pages"), "truncated": bool(out.get("truncated"))}
+
+
+def make_handler(base: str, model: str, chat: Chat = llm.chat_json, read_file: Callable[[bytes], dict] = extractor.extract_limited):
     class Handler(BaseHTTPRequestHandler):
         server_version = "unshakeable-reader"
 
@@ -192,10 +210,10 @@ def make_handler(base: str, model: str, chat: Chat = llm.chat_json):
             self._send(404, {"error": "not found"})
 
         def do_POST(self):
-            if self.path not in ("/read", "/draft"):
+            if self.path not in ("/read", "/draft", "/extract"):
                 return self._send(404, {"error": "not found"})
             n = int(self.headers.get("Content-Length") or 0)
-            if n <= 0 or n > MAX_BODY:
+            if n <= 0 or n > (MAX_EXTRACT_BODY if self.path == "/extract" else MAX_BODY):
                 return self._send(413, {"error": "body size"})
             try:
                 item = json.loads(self.rfile.read(n))
@@ -203,6 +221,11 @@ def make_handler(base: str, model: str, chat: Chat = llm.chat_json):
                     raise ValueError("not an object")
             except ValueError:
                 return self._send(400, {"error": "bad JSON"})
+            if self.path == "/extract":
+                try:
+                    return self._send(200, extract_file(item, read_file))
+                except extractor.ExtractError as e:
+                    return self._send(422, {"error": str(e)[:200]})
             try:
                 job = read if self.path == "/read" else draft
                 return self._send(200, job(item, base=base, model=model, chat=chat))

@@ -60,3 +60,32 @@ def test_sweep_destroys_only_old_forks_never_the_template():
 def test_sprite_names_are_checked(bad):
     with pytest.raises(ForkError):
         _check_name(bad)
+
+
+def test_extract_forks_posts_the_file_and_destroys_the_fork():
+    life, posts = FakeLife(), []
+
+    def post(url, obj):
+        posts.append((url, obj))
+        return {"kind": "pdf", "text": "Notice period: two months", "pages": 1, "truncated": False}
+
+    out = pool(life, post).extract("2680907562537", "JVBERi0=")
+    name = "reader-m2680907562537x-1800000000"
+    assert life.calls == [("fork", "reader-main", "clean", name), ("destroy", name)]
+    assert posts == [(f"http://read--{name}.sprite.internal/extract", {"data": "JVBERi0="})]
+    assert out["text"] == "Notice period: two months" and out["fork"]["name"] == name
+
+
+@pytest.mark.parametrize("bad", ["f12", "1/2", "", "../x"])
+def test_extract_takes_only_a_box_file_id(bad):
+    life = FakeLife()
+    with pytest.raises(ValueError):
+        pool(life, lambda u, o: {}).extract(bad, "x")
+    assert life.calls == []
+
+
+def test_sweep_also_clears_old_draft_and_extract_forks():
+    now = 1_800_000_000
+    old = [f"reader-m3d-{now - 900}", f"reader-m2680907562537x-{now - 900}"]
+    life = FakeLife(["reader-main", *old, f"reader-m4d-{now - 5}"])
+    assert pool(life, lambda u, o: {}, now=now).sweep(max_age_s=300) == old

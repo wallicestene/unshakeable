@@ -761,3 +761,66 @@ def test_send_me_lists_as_also_close_only_files_that_share_a_word(tmp_path):
     gate.poll()
     also = m.replies[-1]["text"].split("Also close:", 1)[1]
     assert "CV 2025 (old).pdf" in also and "INV-0001" not in also and "Lease" not in also
+
+
+# ---- PDF and Word files in the Library, read in a Reader fork ---------------------------
+
+def _extracting(gate, texts, fail=()):
+    """A fake Reader fork: gets the file as base64 and returns its words."""
+    import base64
+    seen = []
+
+    def extract(box_id, data_b64):
+        seen.append((box_id, base64.b64decode(data_b64)))
+        if box_id in fail:
+            raise RuntimeError("reader fork: 422 not a PDF or Word file")
+        return {"kind": "pdf", "text": texts[box_id], "pages": 1, "truncated": False}
+    gate.extract = extract
+    return seen
+
+
+def test_library_pdf_and_word_files_are_read_in_a_reader_fork(tmp_path):
+    from unshakeable import library
+    mem = FakeMemory()
+    gate, store, m, b, *_ = make(tmp_path, [], memory=mem)
+    sheet = {"id": "5", "name": "budget.xlsx", "sha1": "e1", "size": 4000, "modified_at": "2026-12-22T09:00:00Z"}
+    huge = {"id": "6", "name": "scan.pdf", "sha1": "f1", "size": library.MAX_READ_BYTES + 1, "modified_at": "2026-12-22T09:00:00Z"}
+    lease_docx = {**LEASE, "id": "7", "name": "lease.docx"}
+    _library(b, [_cv(), lease_docx, sheet, huge])
+    downloaded = _reading_box(b, {"1": b"%PDF-1.4 cv", "7": b"PK\x03\x04 lease"})
+    seen = _extracting(gate, {"1": "Software engineer, Nairobi.", "7": "Notice period: two months"})
+    assert library.sync(gate)["new"] == 4
+    assert downloaded == ["1", "7"]  # the sheet isn't read, and the oversized scan isn't downloaded
+    assert seen == [("1", b"%PDF-1.4 cv"), ("7", b"PK\x03\x04 lease")]
+    docs = {d["_id"]: d for d in mem.docs}
+    assert docs["lib:1"]["text"].endswith("The file says:\nSoftware engineer, Nairobi.")
+    assert "The file says:\nNotice period: two months" in docs["lib:7"]["text"]
+    assert "The file says" not in docs["lib:5"]["text"] and "The file says" not in docs["lib:6"]["text"]
+
+
+def test_a_library_file_that_cant_be_read_is_still_indexed_by_name(tmp_path):
+    from unshakeable import library
+    mem = FakeMemory()
+    gate, store, m, b, *_ = make(tmp_path, [], memory=mem)
+    _library(b, [_cv()])
+    _reading_box(b, {"1": b"MZ not a pdf"})
+    _extracting(gate, {}, fail={"1"})
+    assert library.sync(gate)["new"] == 1
+    assert [d["_id"] for d in mem.docs] == ["lib:1"] and "The file says" not in mem.docs[0]["text"]
+    events = [json.loads(ln) for ln in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    failed = [e for e in events if e["event"] == "library_read_failed"]
+    assert len(failed) == 1 and failed[0]["data"]["file"] == "lib:1" and "422" in failed[0]["data"]["error"]
+
+
+def test_find_quotes_the_answering_line_from_a_library_pdf(tmp_path):
+    from unshakeable import library
+    mem = FakeMemory()
+    gate, store, m, b, *_ = make(tmp_path, [], memory=mem)
+    _library(b, [LEASE])
+    _reading_box(b, {"3": b"%PDF-1.4 lease"})
+    _extracting(gate, {"3": "Lease agreement\nRent: KES 45,000 a month\nNotice period: two months' written notice"})
+    library.sync(gate)
+    mem.matches = list(mem.docs)
+    gate.mail.messages["<own-n@owner.example>"] = from_owner("find notice period", mid="<own-n@owner.example>")
+    gate.poll()
+    assert "\"Notice period: two months' written notice\"" in m.replies[-1]["text"]

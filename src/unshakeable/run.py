@@ -64,6 +64,7 @@ def build(cfg: Config, raw: dict) -> Gate:
         AuditLog(DATA / "audit.jsonl"),
         draft=readers.draft,
         memory=Memory(gws["pinecone"]) if "pinecone" in gws else None,
+        extract=readers.extract,
     )
     gate.readers = readers  # for the sweep
     return gate

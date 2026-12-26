@@ -51,22 +51,27 @@ def test_reading_schema_is_strict_and_has_no_free_text():
             assert "enum" in prop["items"], name
 
 
-@pytest.mark.parametrize("module", ["reader.py", "llm.py"])
+# The Reader template carries the standard library and one published library, pypdf, which
+# only extract.py imports, inside the child process that opens a Library PDF.
+READER_SIDE = {"reader.py": set(), "llm.py": set(), "extract.py": {"pypdf"}}
+
+
+@pytest.mark.parametrize("module", sorted(READER_SIDE))
 def test_reader_side_imports_only_the_standard_library(module):
     tree = ast.parse((SRC / module).read_text())
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             names = [a.name.split(".")[0] for a in node.names]
         elif isinstance(node, ast.ImportFrom):
-            if node.level:  # a relative import must be another stdlib-only module
+            if node.level:  # a relative import must be another Reader-side module
                 mods = [node.module] if node.module else [a.name for a in node.names]
-                assert set(mods) <= {"llm"}, mods
+                assert {f"{m}.py" for m in mods} <= set(READER_SIDE), mods
                 continue
             names = [node.module.split(".")[0]]
         else:
             continue
         for n in names:
-            assert n in sys.stdlib_module_names, f"{module} imports {n}"
+            assert n in sys.stdlib_module_names or n in READER_SIDE[module], f"{module} imports {n}"
 
 
 # ---- the Reader ------------------------------------------------------------------

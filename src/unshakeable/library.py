@@ -3,7 +3,9 @@
 The agent indexes them into its memory, so the owner can ask for them by email from
 anywhere: `send me my CV`, `find the lease`. Every file is indexed by its name, its folder
 and when it last changed. Plain-text files (.txt, .md, .csv) are indexed by what they say,
-too. Other formats are not opened: the Gate never parses a file itself.
+too, and so are PDF and Word files: their words are pulled out in a fresh Reader fork, which
+holds no keys and is destroyed afterwards (`extract.py`). The Gate never parses a file itself.
+The words are only indexed for the owner's own search; no model reads them.
 
 Library files never enter the Gate's file records, which are what the policy and the
 Planner see. So no action can name one, and nothing the Planner proposes can send one.
@@ -12,6 +14,7 @@ The only way out is the owner's own `send me`, answered to the owner's address a
 
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import re
 import time
@@ -23,6 +26,8 @@ if TYPE_CHECKING:  # pragma: no cover
 FOLDER = "Library"
 TEXT_TYPES = {".txt", ".md", ".csv"}
 MAX_TEXT_BYTES = 1_000_000
+READ_TYPES = {".pdf", ".docx"}  # opened in a Reader fork, never on the Gate
+MAX_READ_BYTES = 10 * 1024 * 1024
 MAX_FILES = 2000
 MAX_DEPTH = 4
 FIELDS = "id,name,type,sha1,size,modified_at"
@@ -69,13 +74,24 @@ def document(f: Mapping[str, Any], content: str = "") -> dict:
 
 
 def _content(gate: "Gate", f: Mapping[str, Any]) -> str:
-    """The words in a plain-text file; nothing for any other kind, or for one too big."""
-    name = str(f.get("name") or "").lower()
-    if not any(name.endswith(t) for t in TEXT_TYPES) or int(f.get("size") or 0) > MAX_TEXT_BYTES:
+    """The words in a file: read directly for plain text, in a Reader fork for PDF and Word.
+    Nothing for any other kind, for one too big, or when reading fails."""
+    name, size = str(f.get("name") or "").lower(), int(f.get("size") or 0)
+    if any(name.endswith(t) for t in TEXT_TYPES):
+        if size > MAX_TEXT_BYTES:
+            return ""
+        try:
+            return gate.box.download(str(f["id"]), MAX_TEXT_BYTES).decode("utf-8")
+        except UnicodeDecodeError:
+            return ""
+    if not any(name.endswith(t) for t in READ_TYPES) or size > MAX_READ_BYTES or gate.extract is None:
         return ""
     try:
-        return gate.box.download(str(f["id"]), MAX_TEXT_BYTES).decode("utf-8")
-    except UnicodeDecodeError:
+        data = gate.box.download(str(f["id"]), MAX_READ_BYTES)
+        out = gate.extract(str(f["id"]), base64.b64encode(data).decode("ascii"))
+        return str(out.get("text") or "")
+    except Exception as e:  # noqa: BLE001 - a file that can't be read is still indexed by its name
+        gate.audit.append("library_read_failed", file=f"lib:{f['id']}", error=f"{type(e).__name__}: {str(e)[:160]}")
         return ""
 
 
