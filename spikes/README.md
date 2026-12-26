@@ -80,7 +80,7 @@ Still open: `sprite-env policy privileges set` rejected each format we tried wit
 - Setup: the llm Sprite still had its deny-all egress policy, and holds no key.
 - `GET <gateway>/models` returned 200. `POST <gateway>/chat/completions` to `meta-llama/llama-3.1-8b-instruct` replied "Pong." in 242 ms, for $0.0000024.
 
-**Spike 6: connector refusal. Passed for OpenRouter and Box; AgentMail waits on its connector.**
+**Spike 6: connector refusal. Passed for OpenRouter, Box and AgentMail.**
 
 | Caller | Expected | Result |
 |---|---|---|
@@ -88,7 +88,10 @@ Still open: `sprite-env policy privileges set` rejected each format we tried wit
 | gate Sprite looks the connector up | not offered | `match: none`: the connector isn't even listed to it |
 | llm Sprite (label `llm`) looks Box up | restricted | `match: restricted`, "sprite is missing required labels: gate" |
 | llm Sprite → Box gateway URL | refused | `403 {"error":"sprite is missing required labels: gate"}` |
+| llm Sprite → AgentMail gateway URL | refused | `403 {"error":"sprite is missing required labels: gate"}` |
 | the laptop → gateway URL | unreachable | `sprite.internal` doesn't resolve outside a Sprite |
+
+**AgentMail from the gate Sprite. Passed.** The policy is `{"name_prefix":"gate-","sprite_labels":["gate"]}`, and paths are `<gateway>/v0/...`. `GET /v0/inboxes` returns 200 and lists the agent's inbox; `/v1/...` and unversioned paths get 403 "endpoint is not supported by the AgentMail connector". The connector also supports webhooks to a Sprite's URL and `/v0/inboxes/<id>/messages/send`.
 
 **Spike 2: Box through the gateway, from the gate Sprite. Passed.**
 
