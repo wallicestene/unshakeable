@@ -58,7 +58,7 @@ No Sprite holds all three. Each part is its own Sprite, and **Fly enforces the b
 
 | Sprite | Holds | Can reach | Enforced by |
 |---|---|---|---|
-| **Gate** | AgentMail and Box connectors, the policy, the audit log | the connectors; the Reader and Planner through service grants; AgentMail's attachment host, GET only | connector access policies (name prefix `gate-` and label `gate`); egress policy |
+| **Gate** | AgentMail and Box connectors, the policy, the audit log | the connectors; the Reader and Planner through service grants; AgentMail's file host, GET only, for attachments and the text AgentMail extracted from them | connector access policies (name prefix `gate-` and label `gate`); egress policy |
 | **Reader** (a fresh fork for every message) | nothing: no keys, no files | the LLM connector, nothing else | deny-all egress; label `llm`; runs as `nobody` with no new privileges; the fork is destroyed after one message |
 | **Planner** | nothing: no keys, no files | the LLM connector, nothing else | deny-all egress; label `llm`; runs as `nobody` |
 

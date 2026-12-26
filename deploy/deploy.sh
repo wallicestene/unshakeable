@@ -82,8 +82,9 @@ fly sprites exec -o "$ORG" -s gate-main --timeout 300s --file deploy/owner.json:
    uv pip install -q --python $HOME/venv/bin/python "pydantic>=2.7,<3"
    cd /srv && UNSHAKEABLE_DATA=$HOME/data $HOME/venv/bin/python -m unshakeable.run check'
 # The Gate reaches the connectors through the gateway and the other Sprites through grants.
-# Its only direct egress: downloading attachments from AgentMail's file host, GET only.
-echo '{"rules":[{"domain":"cdn.agentmail.to","action":"allow","methods":["GET"],"paths":["/attachments/*"]},{"domain":"*","action":"deny"}]}' |
+# Its only direct egress: downloading attachments, and the text AgentMail extracted from them,
+# from AgentMail's file host, GET only.
+echo '{"rules":[{"domain":"cdn.agentmail.to","action":"allow","methods":["GET"],"paths":["/attachments/*","/extracted/*"]},{"domain":"*","action":"deny"}]}' |
   fly sprites network-policy set -o "$ORG" gate-main --file - --yes
 # The owner's dashboard. The Sprite's URL stays private: opening it needs the owner's Fly login.
 DASH_URL=$(fly sprites list -o "$ORG" --json | jq -r '.sprites[]? | select(.name == "gate-main") | .url')

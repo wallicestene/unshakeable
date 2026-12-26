@@ -271,3 +271,15 @@ def test_the_gateways_occasional_502_is_retried(monkeypatch):
     monkeypatch.setattr(memory_mod.net, "post_json", refused)
     with pytest.raises(net.HTTPError):
         Memory("http://gw/p/1").put([{"_id": "a", "text": "x"}])
+
+
+def test_remember_all_rebuilds_memory_from_the_gates_records(tmp_path):
+    from unshakeable import run as runmod
+    downloads = {"https://cdn.agentmail.example/a1.txt": b"INVOICE INV-1 total KES 5,000"}
+    gate, store, m, b, log, _ = make(tmp_path, [INVOICE, from_owner("help")], memory=FakeMemory(),
+                                     mail_cls=MailWithText, downloads=downloads)
+    gate.poll()
+    gate.memory = FakeMemory()  # an empty index, as after a fresh start
+    assert runmod.remember_all(gate) == {"emails": 1, "files": 1}  # the owner's own command stays out
+    assert [d["_id"] for d in gate.memory.docs] == ["email:m1", "file:f1"]
+    assert "KES 5,000" in gate.memory.docs[1]["text"]

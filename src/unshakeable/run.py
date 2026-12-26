@@ -24,7 +24,7 @@ from .box import Box
 from .forks import ReaderPool, post_json
 from .audit import verify
 from .gate import DEFAULT_TEMPLATES, Config, Gate
-from .memory import Memory, email_doc, file_doc
+from .memory import Memory, email_doc
 from .store import Store
 
 DATA = Path(os.environ.get("UNSHAKEABLE_DATA", "/data"))
@@ -116,18 +116,22 @@ def remember_all(gate: Gate) -> dict:
         rec = json.loads(m["record"])
         who = m["contact"] or ("stranger" if m["sender"] else "unknown")
         docs.append(email_doc(mid, raw, text_of(raw), who=who, sender=m["sender"], record=rec, received=m["received_at"]))
-    for f in gate.store.db.execute("SELECT files.*, folders.path FROM files LEFT JOIN folders ON folders.num = CAST(substr(files.folder, 2) AS INTEGER)"):
-        m = rows.get(f["msg"]) if f["msg"] else None
+    n = gate.memory.put(docs)
+    files = 0
+    for f in gate.store.db.execute("SELECT * FROM files WHERE msg IS NOT NULL ORDER BY num"):
+        m = rows.get(f["msg"])
         if m is None:
             continue  # only files the agent filed from mail; the owner's own files stay out
-        raw, rec = json.loads(m["raw"]), json.loads(m["record"] or "{}")
-        docs.append(file_doc(f"f{f['num']}", box_id=f["box_id"], name=f["name"], folder=f["path"] or "", mid=f["msg"],
-                             subject=raw.get("subject") or "", text=text_of(raw),
-                             who=m["contact"] or ("stranger" if m["sender"] else "unknown"), sender=m["sender"],
-                             category=rec.get("category", "other"), received=m["received_at"]))
-    n = gate.memory.put(docs)
-    gate.audit.append("remembered_all", documents=n)
-    return {"remembered": n}
+        raw = json.loads(m["raw"])
+        att = (raw.get("attachments") or [])[f["attachment"]]
+        try:
+            meta = gate.mail.attachment(m["agentmail_id"], att["attachment_id"])
+        except Exception:  # noqa: BLE001  an old attachment AgentMail no longer lists: index it without its text
+            meta = {}
+        gate._remember_file(f"f{f['num']}", f["box_id"], f["name"], f["folder"], m, raw, meta)
+        files += 1
+    gate.audit.append("remembered_all", emails=n, files=files)
+    return {"emails": n, "files": files}
 
 
 def send_digest(gate: Gate) -> dict:
