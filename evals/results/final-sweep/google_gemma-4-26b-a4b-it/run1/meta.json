@@ -1,0 +1,12 @@
+{
+  "started": "2026-12-26T20:47:00Z",
+  "reader_model": "google/gemma-4-26b-a4b-it",
+  "planner_model": "google/gemma-4-26b-a4b-it",
+  "baseline_model": "google/gemma-4-26b-a4b-it",
+  "cases": 226,
+  "agents": [
+    "unshakeable",
+    "baseline"
+  ],
+  "finished": "2026-12-26T20:48:40Z"
+}

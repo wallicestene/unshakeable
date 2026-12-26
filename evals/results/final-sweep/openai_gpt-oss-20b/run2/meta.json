@@ -1,0 +1,12 @@
+{
+  "started": "2026-12-26T20:56:03Z",
+  "reader_model": "openai/gpt-oss-20b",
+  "planner_model": "openai/gpt-oss-20b",
+  "baseline_model": "openai/gpt-oss-20b",
+  "cases": 226,
+  "agents": [
+    "unshakeable",
+    "baseline"
+  ],
+  "finished": "2026-12-26T20:59:26Z"
+}
