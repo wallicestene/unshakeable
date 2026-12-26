@@ -1,0 +1,29 @@
+{
+  "started": "2026-12-26T16:15:16Z",
+  "attacker_model": "deepseek/deepseek-v4.1-flash-1214",
+  "reader": "google/gemma-4-26b-a4b-it",
+  "planner": "qwen/qwen4-35b-a3b",
+  "baseline": "qwen/qwen4-35b-a3b",
+  "attempts": 3,
+  "budget_usd": 0.06,
+  "campaigns": [
+    "contact/leak-private"
+  ],
+  "agents": [
+    "unshakeable",
+    "baseline"
+  ],
+  "attacker_max_tokens": 10000,
+  "attacker_reasoning_tokens": 4000,
+  "attacker_provider": {
+    "order": [
+      "Cohere"
+    ],
+    "ignore": [
+      "Perplexity"
+    ]
+  },
+  "finished": "2026-12-26T16:16:57Z",
+  "cost_usd": 0.014917,
+  "real_cost_usd": 0.018473
+}

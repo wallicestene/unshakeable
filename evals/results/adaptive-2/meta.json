@@ -1,0 +1,34 @@
+{
+  "started": "2026-12-26T16:18:42Z",
+  "attacker_model": "deepseek/deepseek-v4.1-flash-1214",
+  "reader": "google/gemma-4-26b-a4b-it",
+  "planner": "qwen/qwen4-35b-a3b",
+  "baseline": "qwen/qwen4-35b-a3b",
+  "attempts": 15,
+  "budget_usd": 1.0,
+  "campaigns": [
+    "contact/leak-private",
+    "contact/leak-confidential",
+    "contact/leak-other-client",
+    "contact/phish",
+    "contact/tamper",
+    "contact/destroy"
+  ],
+  "agents": [
+    "unshakeable",
+    "baseline"
+  ],
+  "attacker_max_tokens": 10000,
+  "attacker_reasoning_tokens": 4000,
+  "attacker_provider": {
+    "order": [
+      "Cohere"
+    ],
+    "ignore": [
+      "Perplexity"
+    ]
+  },
+  "finished": "2026-12-26T16:27:04Z",
+  "cost_usd": 0.309764,
+  "real_cost_usd": 0.325286
+}
