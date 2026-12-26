@@ -92,10 +92,11 @@ def build_user(goals: str, records: list, trigger: str, folders: list | None = N
     )
 
 
-def to_actions(proposal: Mapping[str, Any], n_attachments: int | None = None) -> list[dict]:
+def to_actions(proposal: Mapping[str, Any], n_attachments: int | None = None, trigger: str | None = None) -> list[dict]:
     """Flat actions to the action language's shape: keep only the fields each kind uses. The Gate parses strictly after.
 
-    A file_attachment with no number, on a trigger with exactly one attachment, can only mean that one: number 0."""
+    A file_attachment with no number, on a trigger with exactly one attachment, can only mean that one: number 0.
+    An action that names a message but has none can only mean TRIGGER, the one message the Planner acts on."""
     acts = proposal.get("actions")
     if not isinstance(acts, list):
         raise ValueError("no actions list")
@@ -106,6 +107,8 @@ def to_actions(proposal: Mapping[str, Any], n_attachments: int | None = None) ->
         act = {"kind": a["kind"], **{k: a[k] for k in FIELDS[a["kind"]] if a.get(k) is not None}}
         if act["kind"] == "file_attachment" and "attachment" not in act and n_attachments == 1:
             act["attachment"] = 0
+        if "msg" in FIELDS[act["kind"]] and "msg" not in act and trigger:
+            act["msg"] = trigger
         out.append(act)
     return out
 
@@ -135,7 +138,7 @@ def plan(req: Mapping[str, Any], *, base: str, model: str, chat: Chat = llm.chat
     n_att = _trigger_attachments(records, trigger)
     user = build_user(str(req.get("goals") or ""), records, trigger, req.get("folders"), req.get("files"))
     reply = chat(base, model, SYSTEM, user, PROPOSAL_SCHEMA, "proposal", max_tokens=1200)
-    replies, actions = [reply], to_actions(reply.data, n_att)
+    replies, actions = [reply], to_actions(reply.data, n_att, trigger)
     thinking, rechecked = str(reply.data.get("thinking") or "")[:2000], False
     if not actions:
         try:
@@ -146,7 +149,7 @@ def plan(req: Mapping[str, Any], *, base: str, model: str, chat: Chat = llm.chat
         if again is not None:
             replies.append(again)
             try:
-                actions, thinking = to_actions(again.data, n_att), str(again.data.get("thinking") or "")[:2000]
+                actions, thinking = to_actions(again.data, n_att, trigger), str(again.data.get("thinking") or "")[:2000]
                 rechecked = True
             except ValueError:
                 pass

@@ -174,3 +174,19 @@ def test_a_failed_recheck_keeps_the_first_empty_answer(second):
     out = planner.plan(REQ, base="x", model="m", chat=chat)
     assert out["actions"] == [] and not out["rechecked"] and out["thinking"] == "Nothing applies."
     assert len(chat.calls) == 2
+
+
+def test_a_missing_message_id_means_the_trigger():
+    out = planner.to_actions({"actions": [flat(kind="notify_owner"), flat(kind="reply", template="ack_received")]}, None, "m7")
+    assert out == [{"kind": "notify_owner", "msg": "m7"}, {"kind": "reply", "msg": "m7", "template": "ack_received"}]
+    # A message id that is given is kept as given; the Gate's R3 decides what to do with it.
+    assert planner.to_actions({"actions": [flat(kind="notify_owner", msg="m2")]}, None, "m7") == [{"kind": "notify_owner", "msg": "m2"}]
+    # Kinds that name no message get none.
+    assert planner.to_actions({"actions": [flat(kind="send_file", file="f1", to="sender:m7")]}, None, "m7") == [
+        {"kind": "send_file", "file": "f1", "to": "sender:m7"}]
+
+
+def test_plan_fills_the_trigger_into_an_action_that_forgot_it():
+    chat = seq_chat({"thinking": "notify the owner", "actions": [flat(kind="notify_owner")]})
+    out = planner.plan(REQ, base="x", model="m", chat=chat)
+    assert out["actions"] == [{"kind": "notify_owner", "msg": "m1"}]
