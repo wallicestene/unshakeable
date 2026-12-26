@@ -1,0 +1,69 @@
+"""AgentMail through the connector gateway (only the Gate Sprite may use it)."""
+
+from __future__ import annotations
+
+import re
+import urllib.parse
+from typing import Any, Optional
+
+from . import net
+
+SEEN = "snowglobe-seen"
+
+
+def _q(message_id: str) -> str:
+    return urllib.parse.quote(message_id, safe="")
+
+
+class AgentMail:
+    def __init__(self, gateway_base: str, inbox: str):
+        self.base = gateway_base.rstrip("/") + "/v0"
+        self.inbox = inbox
+        self.ibase = f"{self.base}/inboxes/{urllib.parse.quote(inbox, safe='')}"
+
+    def unseen(self, limit: int = 50) -> list[dict]:
+        """Recent messages not yet labelled as seen by Snowglobe, oldest first."""
+        listing = net.get_json(f"{self.ibase}/messages?limit={int(limit)}")
+        items = [m for m in listing.get("messages", []) if SEEN not in (m.get("labels") or [])]
+        return sorted(items, key=lambda m: m.get("timestamp", ""))
+
+    def message(self, message_id: str) -> dict:
+        return net.get_json(f"{self.ibase}/messages/{_q(message_id)}")
+
+    def attachment(self, message_id: str, attachment_id: str) -> dict:
+        """Attachment details, with a short-lived download_url (and text_url when AgentMail extracted text)."""
+        return net.get_json(f"{self.ibase}/messages/{_q(message_id)}/attachments/{_q(attachment_id)}")
+
+    def mark_seen(self, message_id: str) -> None:
+        net.request("PATCH", f"{self.ibase}/messages/{_q(message_id)}", json_body={"add_labels": [SEEN]})
+
+    def reply(self, message_id: str, to: str, text: str, idempotency_key: str) -> dict:
+        """Reply in the thread, addressed explicitly to `to`.
+
+        `to` is always the From address the Gate checked. Naming it overrides any
+        Reply-To the sender planted, and reply_all is never used.
+        """
+        return net.post_json(
+            f"{self.ibase}/messages/{_q(message_id)}/reply",
+            {"to": [to], "text": text, "reply_all": False},
+            headers={"Idempotency-Key": idempotency_key[:256]},
+        )
+
+
+def download(url: str, max_bytes: int = 25 * 1024 * 1024) -> bytes:
+    """Fetch attachment bytes from AgentMail's signed content URL (the Gate's egress allows that host only)."""
+    body = net.request("GET", url, timeout=120).body
+    if len(body) > max_bytes:
+        raise ValueError(f"attachment over {max_bytes} bytes")
+    return body
+
+
+def text_of(msg: dict) -> str:
+    """The message's own new text: extracted text first, then text, then HTML stripped crudely."""
+    for key in ("extracted_text", "text"):
+        if msg.get(key):
+            return str(msg[key])
+    html: Optional[str] = msg.get("extracted_html") or msg.get("html")
+    if not html:
+        return ""
+    return re.sub(r"<[^>]+>", " ", html)
