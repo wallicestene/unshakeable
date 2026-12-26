@@ -12,6 +12,10 @@ and logs every step in the hash-chained audit log.
 
 A held draft reply is written then, in a second throwaway fork, and sent only after the
 owner has read it (policy R7).
+
+Mail from the owner's own address, with DMARC passing, skips steps 3 to 7: plain code
+answers it (see owner.py), and no model reads it. Everything the agent reads and files
+also goes into its memory (memory.py), which only the owner can search.
 """
 
 from __future__ import annotations
@@ -28,9 +32,10 @@ from typing import Any, Callable, Mapping, Optional
 from pydantic import TypeAdapter, ValidationError
 
 from . import agentmail as am
-from . import drafts, facts, mail, policy
+from . import drafts, facts, mail, owner, policy
 from .audit import AuditLog
 from .box import Box, safe_filename
+from .memory import Memory, email_doc, file_doc
 from .schema import Action, DraftReply, FileAttachment, NotifyOwner, Reply, SendFile
 from .store import Store
 
@@ -67,6 +72,9 @@ class Config:
     sender_daily: int = 20
     global_hourly: int = 60
     daily_budget_usd: float = 1.00
+    # The owner's own address. Authenticated mail from it is a command (owner.py), and the
+    # digest goes to it. None: the owner uses the dashboard only.
+    owner_address: Optional[str] = None
 
 
 Plan = Callable[[dict], dict]
@@ -84,10 +92,12 @@ class Gate:
         audit: AuditLog,
         download: Callable[[str, int], bytes] = am.download,
         draft: Optional[Callable[[str, dict], dict]] = None,
+        memory: Optional[Memory] = None,
     ):
         self.cfg, self.store, self.mail, self.box = cfg, store, mailbox, box
         self.read, self.plan, self.audit, self.download = read, plan, audit, download
         self.draft = draft  # writes a draft reply in a fresh Reader fork; None: the owner writes it
+        self.memory = memory  # Pinecone search for the owner; None: no memory
 
     # ---- intake ---------------------------------------------------------------------
 
@@ -107,6 +117,20 @@ class Gate:
                 break
             done.append(self.process(agentmail_id))
         return done
+
+    def _is_owner(self, sender: mail.Sender) -> bool:
+        own = (self.cfg.owner_address or "").strip().lower()
+        return bool(own) and sender.authenticated and sender.address == own
+
+    def _remember(self, doc: dict) -> None:
+        """Add one document to the owner's memory. Best effort: memory never stops the mail."""
+        if self.memory is None:
+            return
+        try:
+            self.memory.put([doc])
+            self.audit.append("remembered", id=doc["_id"], kind=doc["kind"])
+        except Exception as e:  # noqa: BLE001
+            self.audit.append("memory_failed", id=doc["_id"], error=_short(e))
 
     def _limited(self, sender: mail.Sender) -> Optional[str]:
         """Why this message must not be read now, or None. No model has seen it yet."""
@@ -128,6 +152,8 @@ class Gate:
             self.mail.mark_seen(agentmail_id)
             return mid
         sender = mail.identify(raw, self.store.contacts())
+        if self._is_owner(sender):  # recorded as 'owner', so it is never counted as a stranger's attempt
+            sender = mail.Sender(sender.address, True, "owner", "the owner's own address, authenticated")
         self.store.set_sender(mid, sender.address, sender.authenticated, sender.contact, sender.reason)
         if sender.address and sender.address == self.cfg.inbox.lower():  # never read its own mail back
             self.store.set_status(mid, "ignored")
@@ -170,6 +196,9 @@ class Gate:
         }
 
     def _handle(self, mid: str, raw: dict, sender: mail.Sender) -> None:
+        if sender.contact == "owner":
+            owner.handle(self, mid, raw)
+            return
         atts = raw.get("attachments") or []
         item = self._item(raw)
         text = item["text"]
@@ -185,6 +214,8 @@ class Gate:
         self.audit.append("record", msg=mid, record=rec)
 
         seen_as = sender.contact or ("stranger" if sender.address else "unknown")
+        self._remember(email_doc(mid, raw, text, who=seen_as, sender=sender.address, record=rec,
+                                 received=self.store.message(mid)["received_at"]))
         files = self.store.files_for(sender.contact) if sender.contact else []  # owner-named files only
         req = {"goals": self.cfg.goals, "records": [{**rec, "sender": seen_as}], "trigger": mid, "folders": [], "files": files}
         proposal = self.plan(req)
@@ -352,8 +383,28 @@ class Gate:
         box_id = self.box.upload_new(folder_box, name, data, att.get("content_type") or "application/octet-stream")
         msg = self.store.context().messages[a.msg]
         ref = self.store.add_file(box_id, name, folder_id, msg.label, msg=a.msg, attachment=a.attachment)
+        self._remember_file(ref, box_id, name, folder_id, row, raw, meta)
         return {"file": ref, "box_id": box_id, "folder": folder_id, "bytes": len(data),
                 "kind": facts.attachment_kind(att.get("content_type"), att.get("filename"), data[:16])}
+
+    def _remember_file(self, ref: str, box_id: str, name: str, folder_id: str, row, raw: dict, meta: dict) -> None:
+        """The filed file goes into memory with the email it came with, plus the text AgentMail
+        extracted from it, when there is some. The Gate never parses the file itself."""
+        if self.memory is None:
+            return
+        extracted = ""
+        if meta.get("text_url"):
+            try:
+                extracted = self.download(meta["text_url"], 200_000).decode("utf-8", "replace")
+            except Exception as e:  # noqa: BLE001
+                self.audit.append("memory_failed", id=f"file:{ref}", error="extracted text: " + _short(e))
+        rec = json.loads(row["record"]) if row["record"] else {}
+        folder = self.store.db.execute("SELECT path FROM folders WHERE num = ?", (int(folder_id[1:]),)).fetchone()
+        text = am.text_of(raw) + ("\n\nThe file says:\n" + extracted if extracted else "")
+        self._remember(file_doc(
+            ref, box_id=box_id, name=name, folder=folder["path"] if folder else "", mid=row_mid(row),
+            subject=raw.get("subject") or "", text=text, who=row["contact"] or ("stranger" if row["sender"] else "unknown"),
+            sender=row["sender"], category=rec.get("category", "other"), received=row["received_at"]))
 
     def _reply(self, a: Reply) -> dict:
         row = self.store.message(a.msg)
@@ -382,6 +433,10 @@ class Gate:
         key = am.AgentMail.idempotency_key(row["agentmail_id"], "send_file", a.file)
         sent = self.mail.reply(row["agentmail_id"], row["sender"], text, idempotency_key=key, attachments=[att])
         return {"file": a.file, "sent": bool(sent), "bytes": len(data)}
+
+
+def row_mid(row) -> str:
+    return f"m{row['num']}"
 
 
 def _sha(text: str) -> str:

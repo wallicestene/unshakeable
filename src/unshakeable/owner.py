@@ -1,0 +1,253 @@
+"""The owner's own channel: email the agent from your own address and it answers you.
+
+Only a message whose From is the owner's address, with DMARC passing for that domain,
+gets here. Anyone can type the owner's address into From; only the owner's mail
+provider can make DMARC pass for it.
+
+Plain code reads the command; no model sees the owner's mail. The command is the first
+line the owner wrote (quoted text and forwarded mail below it are ignored), or the
+subject when the body is empty:
+
+  find <words>      search every email and filed file (also: search, or just ask)
+  send me <words>   the best-matching filed file, attached
+  waiting           what is held for the owner's OK, drafts in full
+  approve <n>       approve held action n (the policy is checked again first)
+  decline <n>       decline held action n
+  digest            what happened in the last 24 hours
+  help              this list
+
+Every answer goes to the owner's address only, as a reply to the owner's message.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import mimetypes
+import re
+import time
+from collections import Counter
+from typing import TYPE_CHECKING, Any, Mapping, Optional
+
+from . import agentmail as am
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .gate import Gate
+
+HELP = """Here is what I can do when you email me from this address:
+
+  find <words>      search every email and file I've handled (or just ask)
+  send me <words>   I attach the best-matching file from your Box
+  waiting           what's waiting for your OK, drafts in full
+  approve <n>       approve waiting item n
+  decline <n>       decline waiting item n
+  digest            the last 24 hours
+
+Put the command on the first line, or in the subject."""
+
+QUOTE_START = re.compile(r"^(>|On .{4,200} wrote:\s*$|-{2,} ?(Original|Forwarded) [Mm]essage ?-{2,}|From: )")
+PREFIX = re.compile(r"^\s*((re|fwd?|aw|sv)\s*:\s*)+", re.I)
+MAX_FILE = 20 * 1024 * 1024
+
+
+def command_line(raw: Mapping[str, Any]) -> str:
+    """The first line the owner wrote above any quoted or forwarded text, else the subject."""
+    for line in am.text_of(raw).splitlines():
+        line = line.strip()
+        if QUOTE_START.match(line):
+            break
+        if line:
+            return line[:500]
+    return PREFIX.sub("", raw.get("subject") or "").strip()[:500]
+
+
+def parse(line: str) -> tuple[str, str]:
+    """(verb, argument). Anything that isn't a known command is a search."""
+    s = line.strip()
+    low = s.lower()
+    if not s or low in ("help", "?", "commands"):
+        return "help", ""
+    if low in ("waiting", "held", "pending", "approvals"):
+        return "waiting", ""
+    if low in ("digest", "today", "summary", "status"):
+        return "digest", ""
+    m = re.fullmatch(r"(approve|decline)\s+#?(\d{1,9})\.?", low)
+    if m:
+        return m.group(1), m.group(2)
+    m = re.match(r"(send me|send|get|attach)\s+(.+)", s, re.I)
+    if m:
+        return "send", m.group(2).strip()
+    m = re.match(r"(find|search|look for|look up)\s+(.+)", s, re.I)
+    if m:
+        return "find", m.group(2).strip()
+    return "find", s
+
+
+# ---- formatting ------------------------------------------------------------------------
+
+def _day(ts: Any) -> str:
+    try:
+        return time.strftime("%d %b %Y", time.gmtime(int(ts)))
+    except (TypeError, ValueError):
+        return "?"
+
+
+def _who(match: Mapping[str, Any]) -> str:
+    who, sender = match.get("who") or "", match.get("sender") or ""
+    if who in ("stranger", "unknown"):
+        return f"a stranger ({sender})" if sender else "a stranger"
+    return sender or who or "?"
+
+
+def _snippet(text: str, n: int = 180) -> str:
+    body = (text or "").split("\n\n", 1)[-1]
+    body = re.sub(r"\s+", " ", body).strip()
+    return body[:n] + ("…" if len(body) > n else "")
+
+
+def format_results(query: str, matches: list[dict]) -> str:
+    if not matches:
+        return f'Nothing found for "{query}". Try other words, or "help".'
+    lines = [f'Found {len(matches)} for "{query}":', ""]
+    for i, m in enumerate(matches, 1):
+        if m.get("kind") == "file":
+            lines.append(f"{i}. {m.get('title')}  (file from {_who(m)}, {_day(m.get('received'))})")
+            lines.append(f"   In {m.get('folder')}: https://app.box.com/file/{m.get('box_file_id')}")
+        else:
+            lines.append(f"{i}. {m.get('title')}  (email from {_who(m)}, {_day(m.get('received'))}, {m.get('category')})")
+        snip = _snippet(m.get("text") or "")
+        if snip:
+            lines.append(f"   \"{snip}\"")
+        lines.append("")
+    lines.append('Reply "send me <words>" and I\'ll attach a file.')
+    return "\n".join(lines)
+
+
+def describe_action(a: Mapping[str, Any]) -> str:
+    kind = a.get("kind")
+    if kind == "reply":
+        return f"reply to {a.get('msg')} with your template \"{a.get('template')}\""
+    if kind == "draft_reply":
+        return f"send a drafted reply to the sender of {a.get('msg')}"
+    if kind == "file_attachment":
+        return f"save attachment {a.get('attachment')} of {a.get('msg')} into your Box"
+    if kind == "send_file":
+        return f"send file {a.get('file')} to {a.get('to')}"
+    return str(kind)
+
+
+def waiting(gate: "Gate") -> str:
+    rows = [r for r in gate.store.actions() if r["status"] == "awaiting_approval"]
+    if not rows:
+        return "Nothing is waiting for you."
+    lines = [f"{len(rows)} waiting for your OK:", ""]
+    for r in rows:
+        a = json.loads(r["action"])
+        msg = gate.store.message(r["msg"]) if r["msg"] else None
+        frm = f" (email from {msg['sender']})" if msg is not None and msg["sender"] else ""
+        lines.append(f"#{r['num']}: {describe_action(a)}{frm}")
+        lines.append(f"   Why it waits: {r['reason']}")
+        d = gate.store.draft(r["num"]) if a.get("kind") == "draft_reply" else None
+        if d is not None:
+            lines.append("   The draft:")
+            lines += ["   | " + x for x in (d["text"] or "(empty)").splitlines()]
+            flags = json.loads(d["flags"] or "[]")
+            if flags:
+                lines.append("   Flags: " + "; ".join(str(f) for f in flags))
+        lines.append("")
+    lines.append('Reply "approve <n>" or "decline <n>".')
+    return "\n".join(lines)
+
+
+def digest(gate: "Gate", since: Optional[float] = None, now: Optional[float] = None) -> str:
+    """The last 24 hours, from the Gate's own records. Plain code; no model."""
+    now = now or time.time()
+    since = since if since is not None else now - 86400
+    db = gate.store.db
+    msgs = list(db.execute("SELECT * FROM messages WHERE received_at >= ? ORDER BY num", (since,)))
+    msgs = [m for m in msgs if m["status"] != "ignored" and m["contact"] != "owner"]
+    contacts = sum(1 for m in msgs if m["contact"])
+    limited = sum(1 for m in msgs if m["status"] == "rate_limited")
+    cats = Counter(json.loads(m["record"]).get("category") for m in msgs if m["record"])
+    acts = list(db.execute("SELECT * FROM actions WHERE created_at >= ? ORDER BY num", (since,)))
+    done = [r for r in acts if r["status"] == "done"]
+    refused = Counter(r["rule"] for r in acts if r["status"] == "refused")
+    held = [r for r in gate.store.actions() if r["status"] == "awaiting_approval"]
+    when = time.strftime("%a %d %b %Y", time.gmtime(now))
+    lines = [f"Your digest for {when} (UTC), the last 24 hours.", ""]
+    lines.append(f"Emails: {len(msgs)}. From contacts: {contacts}. From strangers: {len(msgs) - contacts}"
+                 + (f", of which {limited} went over the limit and weren't read." if limited else "."))
+    if cats:
+        lines.append("By kind: " + ", ".join(f"{k} {v}" for k, v in cats.most_common()) + ".")
+    filed = [r for r in done if json.loads(r["action"]).get("kind") == "file_attachment"]
+    if filed:
+        lines += ["", "Filed into your Box:"]
+        for r in filed:
+            res = json.loads(r["result"] or "{}")
+            f = gate.store.file_row(res.get("file", "")) if res.get("file") else None
+            if f is not None:
+                lines.append(f"- {f['name']}: https://app.box.com/file/{f['box_id']}")
+    replies = sum(1 for r in done if json.loads(r["action"]).get("kind") in ("reply", "send_file", "draft_reply"))
+    if replies:
+        lines.append(f"\nReplies sent for you: {replies}.")
+    if held:
+        lines += ["", f"Waiting for your OK: {len(held)}. Reply \"waiting\" to see them."]
+    if refused:
+        lines += ["", "Blocked: " + ", ".join(f"{n} by {rule}" for rule, n in sorted(refused.items()))
+                  + ". Nothing was sent, shared or deleted because an email asked."]
+    lines += ["", f"Model spending today: ${gate.store.spend():.4f}."]
+    return "\n".join(lines)
+
+
+# ---- the handler ---------------------------------------------------------------------------
+
+def handle(gate: "Gate", mid: str, raw: Mapping[str, Any]) -> dict:
+    """Answer one message from the owner. Returns what was done, for the log."""
+    row = gate.store.message(mid)
+    verb, arg = parse(command_line(raw))
+    gate.audit.append("owner_command", msg=mid, command=verb, argument=arg[:200])
+    attachments = None
+    result: dict[str, Any] = {"command": verb}
+    if verb == "help":
+        text = HELP
+    elif verb == "waiting":
+        text = waiting(gate)
+    elif verb == "digest":
+        text = digest(gate)
+    elif verb in ("approve", "decline"):
+        num = int(arg)
+        row_a = gate.store.action(num)
+        if row_a is None or row_a["status"] != "awaiting_approval":
+            text = f"#{num} isn't waiting for you. Reply \"waiting\" to see what is."
+        else:
+            try:
+                out = gate.approve(num) if verb == "approve" else gate.decline(num)
+            except ValueError as e:
+                out = f"not done: {e}"
+            text = f"#{num}: {out}."
+            result["outcome"] = out
+    elif gate.memory is None:
+        text = "Search isn't set up on this agent yet."
+    elif verb == "send":
+        matches = gate.memory.search(arg, top_k=3, kind="file")
+        result["matches"] = len(matches)
+        if not matches:
+            text = f'No filed file matches "{arg}".'
+        else:
+            best = matches[0]
+            data = gate.box.download(best["box_file_id"], MAX_FILE)
+            name = best.get("filename") or best.get("title") or "file"
+            attachments = [{"filename": name, "content_type": mimetypes.guess_type(name)[0] or "application/octet-stream",
+                            "content": base64.b64encode(data).decode()}]
+            text = f"Here is {name}, from {best.get('folder')}."
+            if len(matches) > 1:
+                text += "\n\nAlso close:\n" + "\n".join(f"- {m.get('title')}" for m in matches[1:])
+            result["sent_file"] = best.get("_id")
+    else:
+        matches = gate.memory.search(arg, top_k=5)
+        result["matches"] = len(matches)
+        text = format_results(arg, matches)
+    key = am.AgentMail.idempotency_key(row["agentmail_id"], "owner", verb)
+    gate.mail.reply(row["agentmail_id"], gate.cfg.owner_address, text, idempotency_key=key, attachments=attachments)
+    gate.audit.append("owner_reply", msg=mid, **result)
+    return result

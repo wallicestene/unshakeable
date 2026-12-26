@@ -98,5 +98,18 @@ else
   fly sprites automations create -o "$ORG" gate-main poll --cron '* * * * *' --after sleep_if_woken --timeout 4m --exec -- sh -c "$POLL"
 fi
 
+# Once a day: yesterday's audit log copied into Box (00:07 UTC), and the digest written into
+# Box and mailed to the owner (04:30 UTC, 07:30 in Nairobi). Both wait for a running poll.
+daily() {  # daily <name> <cron> <command>
+  local cmd="cd /srv && UNSHAKEABLE_DATA=/home/sprite/data /home/sprite/venv/bin/python -m unshakeable.run $3 >> /home/sprite/data/daily.log 2>&1"
+  if fly sprites automations get -o "$ORG" gate-main "$1" >/dev/null 2>&1; then
+    fly sprites automations update -o "$ORG" gate-main "$1" --exec --after sleep_if_woken --timeout 6m -- sh -c "$cmd"
+  else
+    fly sprites automations create -o "$ORG" gate-main "$1" --cron "$2" --after sleep_if_woken --timeout 6m --exec -- sh -c "$cmd"
+  fi
+}
+daily mirror '7 0 * * *' mirror
+daily digest '30 4 * * *' digest
+
 say "done"
 fly sprites list -o "$ORG"

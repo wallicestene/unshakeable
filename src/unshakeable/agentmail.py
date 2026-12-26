@@ -53,6 +53,14 @@ class AgentMail:
         """A plain hex key: the same reply to the same message always gets the same key."""
         return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:40]
 
+    def send(self, to: str, subject: str, text: str, idempotency_key: str, attachments: Optional[list] = None) -> dict:
+        """A new message to one address. The Gate uses it only for the owner's own address."""
+        return net.post_json(
+            f"{self.ibase}/messages/send",
+            {"to": [to], "subject": subject, "text": text, **({"attachments": attachments} if attachments else {})},
+            headers={"Idempotency-Key": idempotency_key[:256]},
+        )
+
     def reply(self, message_id: str, to: str, text: str, idempotency_key: str, attachments: Optional[list] = None) -> dict:
         """Reply in the thread, addressed explicitly to `to`.
 
