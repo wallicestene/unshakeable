@@ -26,7 +26,11 @@ conns=$(api /v1/oauth/connections)
 echo "$conns" | jq -r '.connections[] | [.id, .provider, (.access_policy | tojson)] | @tsv'
 
 say "planned policies"
-echo "$conns" | jq -r '.connections[] | [.id, .provider] | @tsv' |
+# OpenRouter may only be offered as a Custom API connector: call that one "openrouter".
+# The match reads provider_info inside jq and prints only the derived name.
+echo "$conns" | jq -r '.connections[] |
+  [.id, (if .provider == "custom_api" and ((.provider_info // {}) | tostring | test("openrouter"; "i"))
+         then "openrouter" else .provider end)] | @tsv' |
 while IFS=$'\t' read -r id provider; do
   p=$(policy_for "$provider")
   if [ -z "$p" ]; then

@@ -16,10 +16,8 @@ cp_json=$(fly sprites checkpoint create -o "$ORG" -s "$LLM" --comment "spike 5" 
 t1=$(now)
 echo "$cp_json"
 python3 -c 'import sys; print(f"TIME checkpoint: {float(sys.argv[2]) - float(sys.argv[1]):.2f}s")' "$t0" "$t1"
-cp_id=$(echo "$cp_json" | jq -r '.id // .checkpoint.id // .version_id // empty' 2>/dev/null | tail -1)
-if [ -z "$cp_id" ]; then
-  cp_id=$(fly sprites checkpoint list -o "$ORG" -s "$LLM" --json | jq -r '(.checkpoints // .)[0].id' 2>/dev/null)
-fi
+# The CLI prints a progress line, then {"sprite": ..., "checkpoint": "v1"}.
+cp_id=$(echo "$cp_json" | sed -n '/^{/,$p' | jq -r '.checkpoint')
 echo "checkpoint id: $cp_id"
 
 say "fork $F1 from $cp_id"

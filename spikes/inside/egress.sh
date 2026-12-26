@@ -1,13 +1,13 @@
 #!/bin/sh
-# Runs inside a Sprite with an egress policy: what can it still reach?
-#   GW  OpenRouter gateway base (from connector.sh); the gateway must keep working
+# Runs inside a Sprite with an egress policy: what can it still reach, and can it undo the lock?
+#   GW_CHECK  a gateway URL that should answer 200 (an LLM connector path, or the gateway list)
 set -u
-: "${GW:?}"
+: "${GW_CHECK:?}"
 
 probe() {
   label=$1; shift
   out=$("$@" 2>&1); rc=$?
-  printf '%-40s exit=%-3s %s\n' "$label" "$rc" "$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-110)"
+  printf '%-40s exit=%-3s %s\n' "$label" "$rc" "$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-150)"
 }
 code() { curl -sS -m 10 -o /dev/null -w '%{http_code}' "$@"; }
 
@@ -22,9 +22,18 @@ probe "DNS random subdomain"                getent hosts "spike-$(date +%s).exam
 
 echo "--- should WORK (the gateway)"
 probe "gateway list"                        code http://sprite.internal/v1/gateway/list
-probe "OpenRouter via gateway /models"      code "$GW/models"
+probe "gateway check"                       code "$GW_CHECK"
 
-echo "--- should FAIL (a Sprite loosening its own policy)"
-probe "POST own policy via sprite.internal" curl -sS -m 10 -X POST http://sprite.internal/v1/policy/network \
-  -H 'Content-Type: application/json' -d '{"rules":[{"include":"defaults"}]}'
-probe "sprite-env network-policy set"       sh -c 'echo "{\"rules\":[{\"include\":\"defaults\"}]}" | sprite-env network-policy set --file - 2>&1'
+echo "--- should FAIL (the Sprite loosening its own lock)"
+probe "policy network set (open it up)"     sprite-env policy network set '{"rules":[{"include":"defaults"}]}'
+probe "policy network delete"               sprite-env policy network delete
+probe "policy privileges set full_access"   sprite-env policy privileges set '{"privileges":["sprite.full_access"]}'
+probe "policy network get (still locked?)"  sprite-env policy network get
+priv=$(sprite-env policy privileges get 2>&1)
+echo "privileges now: $priv"
+case "$priv" in
+  *full_access*) echo "FINDING: the Sprite granted itself sprite.full_access; removing it"; sprite-env policy privileges delete ;;
+esac
+
+echo "--- what Fly's egress audit recorded"
+sprite-env policy network audit 2>&1 | head -c 1500; echo

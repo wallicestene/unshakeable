@@ -16,6 +16,9 @@ call() {   # call <from sprite> <service> <to sprite>
   sx "$1" "curl -sS -m 30 -w ' [http %{http_code}]' http://$2--$3.sprite.internal/; echo ' exit='\$?"
 }
 
+ensure_sprite "$LLM" llm
+ensure_sprite "$GATE" gate
+
 say "register services"
 serve "$LLM" echo 8080 hello-from-llm
 serve "$GATE" admin 8081 hello-from-gate

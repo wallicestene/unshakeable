@@ -6,7 +6,12 @@
 # the gateway, falls back to allowing only sprite.internal.
 source "$(dirname "$0")/lib.sh"
 log 03_egress
-gw=$(cat "$LOG_DIR/openrouter.gw")   # written by spike 1
+# The OpenRouter gateway base from spike 1; without it, the gateway list stands in.
+if [ -s "$LOG_DIR/openrouter.gw" ]; then
+  gw_check="$(cat "$LOG_DIR/openrouter.gw")/models"
+else
+  gw_check="http://sprite.internal/v1/gateway/list"
+fi
 
 STRICT='{"rules":[{"domain":"*","action":"deny"}]}'
 GATEWAY_ONLY='{"rules":[{"domain":"sprite.internal","action":"allow"}]}'
@@ -19,8 +24,8 @@ try_policy() {
   say "policy $name: $policy"
   timed "set policy $name" sh -c "echo '$policy' | fly sprites network-policy set -o '$ORG' '$LLM' --file - --yes"
   timed "first exec after policy" sx "$LLM" 'echo awake'
-  run_inside "$LLM" egress.sh GW="$gw" | tee "$LOG_DIR/03_egress_$name.txt"
-  grep -E '^OpenRouter via gateway' "$LOG_DIR/03_egress_$name.txt" | grep -q ' 200'
+  run_inside "$LLM" egress.sh GW_CHECK="$gw_check" | tee "$LOG_DIR/03_egress_$name.txt"
+  grep -E '^gateway check' "$LOG_DIR/03_egress_$name.txt" | grep -q ' 200'
 }
 
 if try_policy strict "$STRICT"; then

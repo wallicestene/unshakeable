@@ -32,4 +32,48 @@ BOX_FOLDER_ID=<id> ./02_box.sh
 
 ## Results
 
-Not run yet.
+Run Dec 26, 2026 (flyctl v0.5.41). The Sprites were 1 CPU and 1 GB. Times are measured from a laptop in Nairobi, so each includes the round trip to Virginia (`iad`).
+
+**Spike 3: egress, under `{"rules":[{"domain":"*","action":"deny"}]}`. Passed.**
+
+| Attempt from inside the locked Sprite | Result |
+|---|---|
+| `https://example.com`, `https://openrouter.ai`, `https://api.box.com` | `Could not resolve host` |
+| `https://1.1.1.1` (IP literal, port 443) | dropped during the TLS handshake |
+| `http://1.1.1.1:8080` | could not connect |
+| DNS lookups, including a random subdomain | fail |
+| the connector gateway (`http://sprite.internal/v1/gateway/...`) | **200**: the gateway keeps working under deny-all |
+| `sprite-env policy network set` (open itself up) | `403 network_policy_read_only` |
+| `sprite-env policy network delete` | `403 network_policy_read_only` |
+| an inbound call from the Gate over a service grant | 200 |
+
+Still open: `sprite-env policy privileges set` rejected each format we tried with `400 invalid_policy_privileges`. That shows nothing either way about whether a Sprite can raise its own privileges. We retest once we find the right format.
+
+**Spike 4: service grants. Passed.**
+
+| Call | Expected | Result |
+|---|---|---|
+| gate → llm `echo`, no grant | refused | connection reset |
+| gate → llm `echo`, grant `gate-to-llm` (source label `gate`, target label `llm`) | works | 200 `hello-from-llm` (1.7 s from the laptop) |
+| llm → gate `admin`, no grant | refused | connection reset |
+| gate with its label removed → llm `echo` | refused | connection reset |
+| gate with its label back → llm `echo` | works | 200 |
+
+**Spike 5: checkpoints and forks. Passed.**
+
+| Step | Time |
+|---|---|
+| checkpoint | 2.0–2.1 s |
+| fork from the checkpoint | 3.8 s |
+| first command in the fork | 3.7 s |
+| destroy (`--wait`) | 4.9–6.2 s |
+| restore the parent instead | 3.9 s, then 1.8 s to the first command |
+
+- The fork kept its parent's deny-all policy and its label. The Gate's grant applied to it too, since grants match labels.
+- A write inside the fork left the parent untouched, and a restore wiped a poisoned file.
+- **A fork does not inherit its parent's spend limit**, so whoever forks must set one.
+- The org is on the Developer plan, so a 4th Sprite was created with no limit hit. That leaves open whether forks count toward the Free plan's 3.
+
+**Spikes 1, 2 and 6: not run yet.** The org had no connectors. OpenRouter isn't offered to this org, so it goes in as a Custom API connector (`https://openrouter.ai/api/v1`, Bearer header).
+
+**Inside a Sprite** (`probe.sh`): Ubuntu, Python 3.14.8, Node 26.10, uv 0.12, jq 1.8, curl 8.18 and git 2.53. `sprite-env` covers checkpoints, services, automations, connectors, policy (including a network audit) and token attenuation.

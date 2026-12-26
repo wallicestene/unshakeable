@@ -63,6 +63,7 @@ ensure_sprite() {
   else
     timed "create $name" fly sprites create -o "$ORG" "$name" --label "$label" \
       --max-cpus 1 --max-ram-gb 1 --skip-console
+    fly sprites spend-limit set -o "$ORG" "$name" "${SPEND_LIMIT_USD:-2}" || echo "WARN: no spend limit on $name"
   fi
 }
 
