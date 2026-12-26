@@ -379,13 +379,18 @@ class Gate:
             sub = CATEGORY_FOLDERS[a.category]
             folder_box = self.box.ensure_path(self.cfg.box_root, ["Inbox", sub])
             folder_id = self.store.folder(folder_box, f"Unshakeable/Inbox/{sub}", in_inbox=True)
+        kind = facts.attachment_kind(att.get("content_type"), att.get("filename"), data[:16])
+        digest = hashlib.sha256(data).hexdigest()
+        if row["sender"] and row["authenticated"]:
+            copy = self.store.copy_from_same_sender(digest, folder_id, row["sender"])
+            if copy:  # the same sender sent these exact bytes before: one copy in Box is enough
+                return {"file": copy, "copy_of": copy, "again": True, "bytes": len(data), "kind": kind}
         name = safe_filename(att.get("filename"))
-        box_id = self.box.upload_new(folder_box, name, data, att.get("content_type") or "application/octet-stream")
+        box_id, stored = self.box.upload_named(folder_box, name, data, att.get("content_type") or "application/octet-stream")
         msg = self.store.context().messages[a.msg]
-        ref = self.store.add_file(box_id, name, folder_id, msg.label, msg=a.msg, attachment=a.attachment)
-        self._remember_file(ref, box_id, name, folder_id, row, raw, meta)
-        return {"file": ref, "box_id": box_id, "folder": folder_id, "bytes": len(data),
-                "kind": facts.attachment_kind(att.get("content_type"), att.get("filename"), data[:16])}
+        ref = self.store.add_file(box_id, stored, folder_id, msg.label, msg=a.msg, attachment=a.attachment, sha256=digest)
+        self._remember_file(ref, box_id, stored, folder_id, row, raw, meta)
+        return {"file": ref, "box_id": box_id, "folder": folder_id, "bytes": len(data), "kind": kind}
 
     def _remember_file(self, ref: str, box_id: str, name: str, folder_id: str, row, raw: dict, meta: dict) -> None:
         """The filed file goes into memory with the email it came with, plus the text AgentMail

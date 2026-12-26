@@ -90,6 +90,13 @@ class Memory:
             n += int(out.get("upserted_count", 0))
         return n
 
+    def forget(self, ids: Iterable[str]) -> int:
+        """Remove documents by id. Returns how many ids were sent."""
+        ids = [str(i) for i in ids]
+        for i in range(0, len(ids), BATCH):
+            self._post(f"{self._docs}/delete", {"ids": ids[i:i + BATCH]})
+        return len(ids)
+
     def search(self, query: str, *, top_k: int = 5, kind: Optional[str] = None, include_hidden: bool = False) -> list[dict]:
         """Hybrid search: exact words (BM25) and meaning (Pinecone's embedding), fused by rank."""
         query = _clean(query, 2000)

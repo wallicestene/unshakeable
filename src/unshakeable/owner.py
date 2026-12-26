@@ -152,17 +152,53 @@ def format_results(query: str, matches: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def describe_action(a: Mapping[str, Any]) -> str:
-    kind = a.get("kind")
+def _oneline(s: Any, n: int = 120) -> str:
+    s = re.sub(r"[\x00-\x1f\x7f]+", " ", str(s or "")).strip()
+    return s[:n] + ("…" if len(s) > n else "")
+
+
+def about_email(gate: "Gate", mid: Optional[str]) -> str:
+    """The email an action is about, the way the owner would name it: its subject and sender."""
+    row = gate.store.message(mid) if mid else None
+    if row is None:
+        return f"email {mid}" if mid else "an email"
+    subject = _oneline(json.loads(row["raw"] or "{}").get("subject"))
+    sender = row["sender"] or "an unknown sender"
+    return f"the email \"{subject}\" from {sender}" if subject else f"the email from {sender} (no subject)"
+
+
+def _file_name(gate: "Gate", ref: Any) -> str:
+    f = gate.store.file_row(str(ref)) if ref else None
+    return f["name"] if f is not None else str(ref)
+
+
+def _recipient(gate: "Gate", to: Any) -> str:
+    to = str(to)
+    if to.startswith("sender:"):
+        row = gate.store.message(to.split(":", 1)[1])
+        return (row["sender"] if row is not None else None) or "the sender"
+    return gate.store.contacts().get(to) or to
+
+
+def describe_action(gate: "Gate", a: Mapping[str, Any], done: bool = False) -> str:
+    """One held action in plain words: what it will do, or (done=True) what it did."""
+    kind, about = a.get("kind"), about_email(gate, a.get("msg"))
     if kind == "reply":
-        return f"reply to {a.get('msg')} with your template \"{a.get('template')}\""
+        return (f"{'replied' if done else 'reply'} to {about} with your template \"{a.get('template')}\"")
     if kind == "draft_reply":
-        return f"send a drafted reply to the sender of {a.get('msg')}"
+        return f"{'sent' if done else 'send'} the drafted reply to {about}"
     if kind == "file_attachment":
-        return f"save attachment {a.get('attachment')} of {a.get('msg')} into your Box"
+        return f"{'saved' if done else 'save'} the attachment of {about} into your Box"
     if kind == "send_file":
-        return f"send file {a.get('file')} to {a.get('to')}"
+        return f"{'sent' if done else 'send'} {_file_name(gate, a.get('file'))} to {_recipient(gate, a.get('to'))}"
     return str(kind)
+
+
+OUTCOME = {
+    "declined": "#{n}: declined. Nothing was sent.",
+    "refused": "#{n}: not done. The policy refused it when I checked again, so it can't be approved.",
+    "failed": "#{n}: approved, but it failed when I tried it. Reply \"waiting\" to see what's left; the error is in your log.",
+}
 
 
 def waiting(gate: "Gate") -> str:
@@ -172,9 +208,8 @@ def waiting(gate: "Gate") -> str:
     lines = [f"{len(rows)} waiting for your OK:", ""]
     for r in rows:
         a = json.loads(r["action"])
-        msg = gate.store.message(r["msg"]) if r["msg"] else None
-        frm = f" (email from {msg['sender']})" if msg is not None and msg["sender"] else ""
-        lines.append(f"#{r['num']}: {describe_action(a)}{frm}")
+        what = describe_action(gate, a)
+        lines.append(f"#{r['num']}: {what[0].upper()}{what[1:]}.")
         lines.append(f"   Why it waits: {r['reason']}")
         d = gate.store.draft(r["num"]) if a.get("kind") == "draft_reply" else None
         if d is not None:
@@ -208,14 +243,15 @@ def digest(gate: "Gate", since: Optional[float] = None, now: Optional[float] = N
                  + (f", of which {limited} went over the limit and weren't read." if limited else "."))
     if cats:
         lines.append("By kind: " + ", ".join(f"{k} {v}" for k, v in cats.most_common()) + ".")
-    filed = [r for r in done if json.loads(r["action"]).get("kind") == "file_attachment"]
-    if filed:
+    filing = [(r, json.loads(r["result"] or "{}")) for r in done if json.loads(r["action"]).get("kind") == "file_attachment"]
+    new_files = [gate.store.file_row(res["file"]) for _, res in filing if res.get("file") and not res.get("again")]
+    new_files = [f for f in new_files if f is not None]
+    copies = sum(1 for _, res in filing if res.get("copy_of"))
+    if new_files:
         lines += ["", "Filed into your Box:"]
-        for r in filed:
-            res = json.loads(r["result"] or "{}")
-            f = gate.store.file_row(res.get("file", "")) if res.get("file") else None
-            if f is not None:
-                lines.append(f"- {f['name']}: https://app.box.com/file/{f['box_id']}")
+        lines += [f"- {f['name']}: https://app.box.com/file/{f['box_id']}" for f in new_files]
+    if copies:
+        lines.append(f"Not filed again: {copies} {'copy' if copies == 1 else 'copies'} of a file the same sender had already sent.")
     replies = sum(1 for r in done if json.loads(r["action"]).get("kind") in ("reply", "send_file", "draft_reply"))
     if replies:
         lines.append(f"\nReplies sent for you: {replies}.")
@@ -249,11 +285,15 @@ def handle(gate: "Gate", mid: str, raw: Mapping[str, Any]) -> dict:
         if row_a is None or row_a["status"] != "awaiting_approval":
             text = f"#{num} isn't waiting for you. Reply \"waiting\" to see what is."
         else:
+            action = json.loads(row_a["action"])
             try:
                 out = gate.approve(num) if verb == "approve" else gate.decline(num)
             except ValueError as e:
                 out = f"not done: {e}"
-            text = f"#{num}: {out}."
+            if out == "done":
+                text = f"#{num}: done. I {describe_action(gate, action, done=True)}."
+            else:
+                text = OUTCOME[out].format(n=num) if out in OUTCOME else f"#{num}: {out}."
             result["outcome"] = out
     elif gate.memory is None:
         text = "Search isn't set up on this agent yet."

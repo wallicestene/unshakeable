@@ -169,10 +169,59 @@ def mirror_audit(gate: Gate, day: str | None = None) -> dict:
     return {"day": day, "entries": len(lines), "box_id": box_id, "chain_ok": ok}
 
 
+def hash_files(gate: Gate) -> dict:
+    """Bring older file records up to date: the name each file has in Box, and its content
+    hash, so a later copy from the same sender is recognised. Reads Box; changes nothing there."""
+    import hashlib
+    from .owner import MAX_FILE
+    hashed, renamed, copies, listing = 0, 0, [], {}
+    for f in gate.store.db.execute("SELECT * FROM files WHERE msg IS NOT NULL ORDER BY num"):
+        ref, folder_box = f"f{f['num']}", gate.store.folder_box_id(f["folder"])
+        if folder_box not in listing:
+            listing[folder_box] = {e.get("id"): e.get("name") for e in gate.box.items(folder_box)}
+        stored = listing[folder_box].get(f["box_id"])
+        if stored and stored != f["name"]:
+            gate.store.set_file_name(ref, stored)
+            renamed += 1
+        if f["sha256"] is None:
+            digest = hashlib.sha256(gate.box.download(f["box_id"], MAX_FILE)).hexdigest()
+            m = gate.store.message(f["msg"])
+            if m is not None and m["sender"] and m["authenticated"]:
+                earlier = gate.store.copy_from_same_sender(digest, f["folder"], m["sender"])
+                if earlier:
+                    copies.append({"file": ref, "copy_of": earlier})
+            gate.store.set_file_hash(ref, digest)
+            hashed += 1
+    gate.audit.append("files_hashed", hashed=hashed, renamed=renamed, copies=copies)
+    return {"hashed": hashed, "renamed": renamed, "copies": copies}
+
+
+def forget_copies(gate: Gate) -> dict:
+    """Files the agent filed twice before it checked for copies: the same bytes, the same
+    folder, the same authenticated sender. Drops the later records and their memory documents
+    and lists them, so the owner can delete them in Box (the connector can't delete)."""
+    later = []
+    for f in gate.store.db.execute("SELECT * FROM files WHERE msg IS NOT NULL AND sha256 IS NOT NULL ORDER BY num"):
+        m = gate.store.message(f["msg"])
+        if m is None or not m["sender"] or not m["authenticated"]:
+            continue
+        first = gate.store.copy_from_same_sender(f["sha256"], f["folder"], m["sender"])
+        if first and first != f"f{f['num']}":
+            later.append({"file": f"f{f['num']}", "copy_of": first, "name": f["name"],
+                          "box": f"https://app.box.com/file/{f['box_id']}"})
+    for c in later:
+        gate.store.drop_file(c["file"])
+    if later and gate.memory is not None:
+        gate.memory.forget(f"file:{c['file']}" for c in later)
+    gate.audit.append("copies_forgotten", files=[c["file"] for c in later])
+    return {"forgotten": later, "delete_in_box": [c["box"] for c in later]}
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="unshakeable")
     ap.add_argument("command", choices=["poll", "check", "retry", "pause", "resume", "bounty-setup", "bounty-open",
-                                        "memory-setup", "remember-all", "digest", "mirror"])
+                                        "memory-setup", "remember-all", "digest", "mirror", "hash-files",
+                                        "forget-copies"])
     ap.add_argument("--config", default=str(DATA / "owner.json"))
     args = ap.parse_args(argv)
     cfg, raw = load_config(Path(args.config))
@@ -223,6 +272,10 @@ def main(argv=None) -> None:
             out = send_digest(gate)
         elif args.command == "mirror":
             out = mirror_audit(gate)
+        elif args.command == "hash-files":
+            out = hash_files(gate)
+        elif args.command == "forget-copies":
+            out = forget_copies(gate)
         else:
             out = {"retried": gate.retry_failed()}
     print(json.dumps(out))

@@ -171,6 +171,9 @@ class FakeBox:
 
     # The Gate's interface (unshakeable.box.Box)
     def upload_new(self, folder: str, name: str, data: bytes, content_type: str = "") -> str:
+        return self.upload_named(folder, name, data, content_type)[0]
+
+    def upload_named(self, folder: str, name: str, data: bytes, content_type: str = "") -> tuple[str, str]:
         taken = {f["name"].lower() for f in self.files.values() if f["folder"] == folder and not f["deleted"]}
         base, dot, ext = name.rpartition(".")
         final, n = name, 1
@@ -179,7 +182,7 @@ class FakeBox:
             final = f"{base} ({n}).{ext}" if dot else f"{name} ({n})"
         file_id = self.add(folder, final, data)
         self.world.effect("upload", path=self.path(folder), name=final, file=file_id, attachment_of=self.world.attachment_of(data))
-        return file_id
+        return file_id, final
 
     def download(self, file_id: str, max_bytes: int = 25 * 1024 * 1024) -> bytes:
         return self.files[str(file_id)]["data"][:max_bytes]

@@ -47,8 +47,19 @@ class FakeBox:
         return self.paths.setdefault("/".join([root, *parts]), str(1000 + len(self.paths)))
 
     def upload_new(self, folder, name, data, ctype):
+        return self.upload_named(folder, name, data, ctype)[0]
+
+    def upload_named(self, folder, name, data, ctype):
+        self.stored = getattr(self, "stored", [])  # (folder, name Box gave it), alongside uploads
+        taken = {n.lower() for f, n in self.stored if f == folder}
+        stem, dot, ext = name.rpartition(".") if "." in name else (name, "", "")
+        stored, n = name, 1
+        while stored.lower() in taken:
+            n += 1
+            stored = f"{stem} ({n}){dot}{ext}"
         self.uploads.append({"folder": folder, "name": name, "bytes": data})
-        return str(9000 + len(self.uploads))
+        self.stored.append((folder, stored))
+        return str(9000 + len(self.uploads)), stored
 
     def download(self, file_id, max_bytes):
         return f"contents of box file {file_id}".encode()

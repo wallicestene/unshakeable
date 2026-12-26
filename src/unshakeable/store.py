@@ -67,6 +67,8 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        if "sha256" not in {r[1] for r in self.db.execute("PRAGMA table_info(files)")}:
+            self.db.execute("ALTER TABLE files ADD COLUMN sha256 TEXT")  # added Dec 26; older stores lack it
 
     # ---- messages ----------------------------------------------------------------
 
@@ -141,13 +143,33 @@ class Store:
         row = self.db.execute("SELECT num FROM files WHERE msg = ? AND attachment = ?", (mid, attachment)).fetchone()
         return f"f{row['num']}" if row else None
 
-    def add_file(self, box_id: str, name: str, folder: str, label: Label, msg: Optional[str] = None, attachment: Optional[int] = None) -> str:
+    def add_file(self, box_id: str, name: str, folder: str, label: Label, msg: Optional[str] = None,
+                 attachment: Optional[int] = None, sha256: Optional[str] = None) -> str:
         cur = self.db.execute(
-            "INSERT INTO files (box_id, name, folder, sources, readers, msg, attachment) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO files (box_id, name, folder, sources, readers, msg, attachment, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (box_id, name, folder, json.dumps(sorted(label.sources)),
-             None if label.readers is None else json.dumps(sorted(label.readers)), msg, attachment),
+             None if label.readers is None else json.dumps(sorted(label.readers)), msg, attachment, sha256),
         )
         return f"f{cur.lastrowid}"
+
+    def copy_from_same_sender(self, sha256: str, folder: str, sender: str) -> Optional[str]:
+        """A file with these exact bytes, already filed in this folder from an earlier email by
+        the same authenticated sender. Only the same sender counts: a match across senders
+        would let someone test whether the owner holds a file they guessed."""
+        row = self.db.execute(
+            "SELECT f.num FROM files f JOIN messages m ON m.num = CAST(substr(f.msg, 2) AS INTEGER) "
+            "WHERE f.sha256 = ? AND f.folder = ? AND m.sender = ? AND m.authenticated = 1 ORDER BY f.num LIMIT 1",
+            (sha256, folder, sender)).fetchone()
+        return f"f{row['num']}" if row else None
+
+    def drop_file(self, ref: str) -> None:
+        self.db.execute("DELETE FROM files WHERE num = ?", (_num(ref, "f"),))
+
+    def set_file_name(self, ref: str, name: str) -> None:
+        self.db.execute("UPDATE files SET name = ? WHERE num = ?", (name, _num(ref, "f")))
+
+    def set_file_hash(self, ref: str, sha256: str) -> None:
+        self.db.execute("UPDATE files SET sha256 = ? WHERE num = ?", (sha256, _num(ref, "f")))
 
     def files_for(self, contact_id: str) -> list[dict]:
         """Files the owner put in Box that this contact may receive, by id and the owner's name for them.

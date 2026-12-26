@@ -28,6 +28,11 @@ class FakeMemory:
         self.docs += list(docs)
         return len(docs)
 
+    def forget(self, ids):
+        ids = list(ids)
+        self.forgotten = getattr(self, "forgotten", []) + ids
+        return len(ids)
+
     def search(self, query, top_k=5, kind=None, include_hidden=False):
         self.queries.append({"query": query, "kind": kind, "include_hidden": include_hidden})
         return [m for m in self.matches if kind is None or m.get("kind") == kind]
@@ -333,3 +338,133 @@ def test_send_me_lists_only_other_files_as_also_close(tmp_path):
     assert 'It says: "INVOICE INV-0001.' in r["text"]
     also = r["text"].split("Also close:", 1)[1]
     assert "INV-0002.pdf" in also and "INV-0001.pdf" not in also
+
+
+def test_waiting_and_approval_name_the_email_not_an_internal_id(tmp_path):
+    gate, store, m, *_ = make(tmp_path, [])
+    store.db.execute("INSERT INTO messages (agentmail_id, received_at, raw, sender, authenticated, contact, status) "
+                     "VALUES ('<jan@acme.example>', 0, ?, 'jane@acme.example', 1, 'c1', 'done')",
+                     (json.dumps({"subject": "January review: call or in person?"}),))
+    num = store.add_action("m1", "m1", {"kind": "draft_reply", "msg": "m1"}, "approve", "R7", "a draft waits", "awaiting_approval")
+    store.set_draft(num, "Hi Jane,\nA call works.", [])
+    gate.mail.messages["<own-w@owner.example>"] = from_owner("waiting", mid="<own-w@owner.example>")
+    gate.poll()
+    text = m.replies[-1]["text"]
+    assert f'#{num}: Send the drafted reply to the email "January review: call or in person?" from jane@acme.example.' in text
+    assert "sender of m1" not in text
+    gate.mail.messages["<own-a@owner.example>"] = from_owner(f"approve {num}", mid="<own-a@owner.example>")
+    gate.poll()
+    assert store.action(num)["status"] == "done"
+    assert m.replies[-1]["text"] == (f'#{num}: done. I sent the drafted reply to the email '
+                                     '"January review: call or in person?" from jane@acme.example.')
+
+
+def test_declining_by_email_says_nothing_was_sent(tmp_path):
+    gate, store, m, *_ = make(tmp_path, [])
+    num = store.add_action("m1", "m1", {"kind": "draft_reply", "msg": "m1"}, "approve", "R7", "a draft waits", "awaiting_approval")
+    gate.mail.messages["<own-d@owner.example>"] = from_owner(f"decline {num}", mid="<own-d@owner.example>")
+    gate.poll()
+    assert store.action(num)["status"] == "declined"
+    assert m.replies[-1]["text"] == f"#{num}: declined. Nothing was sent."
+
+
+# ---- filing the same file twice -----------------------------------------------------------
+
+def _invoice(n, aid, sender="Jane <jane@acme.example>", domain="acme.example", filename="INV-1.pdf"):
+    return {**INVOICE, "message_id": f"<inv-{n}@{domain}>", "from": sender, "authentication_results": passed(domain),
+            "attachments": [{"attachment_id": aid, "filename": filename, "content_type": "application/pdf", "size": 30}]}
+
+
+def _file_each(req):
+    return {"actions": [{"kind": "file_attachment", "msg": req["trigger"], "attachment": 0, "category": "invoice"}]}
+
+
+def _results(store):
+    return [json.loads(r["result"] or "{}") for r in store.actions() if r["status"] == "done"]
+
+
+def test_the_same_sender_sending_the_same_file_again_files_one_copy(tmp_path):
+    same = {"https://cdn.agentmail.example/a1": PDF, "https://cdn.agentmail.example/a2": PDF}
+    gate, store, m, b, *_ = make(tmp_path, [_invoice(1, "a1"), _invoice(2, "a2", filename="invoice-again.pdf")],
+                                 plan=_file_each, downloads=same)
+    gate.poll()
+    assert len(b.uploads) == 1
+    first, second = _results(store)
+    assert second["copy_of"] == first["file"] and second["again"] is True
+    gate.mail.messages["<own-dg@owner.example>"] = from_owner("digest", mid="<own-dg@owner.example>")
+    gate.poll()
+    text = m.replies[-1]["text"]
+    assert text.count("- INV-1.pdf: https://app.box.com/file/") == 1
+    assert "Not filed again: 1 copy of a file the same sender had already sent." in text
+
+
+def test_identical_bytes_from_another_sender_are_filed_separately(tmp_path):
+    same = {"https://cdn.agentmail.example/a1": PDF, "https://cdn.agentmail.example/a2": PDF}
+    gate, store, m, b, *_ = make(tmp_path, [_invoice(1, "a1"), _invoice(2, "a2", "Ken <ken@beta.example>", "beta.example")],
+                                 plan=_file_each, downloads=same)
+    store.set_contacts({"c1": "jane@acme.example", "c2": "ken@beta.example"})
+    gate.poll()
+    assert len(b.uploads) == 2
+    assert not any(r.get("copy_of") for r in _results(store))
+
+
+def test_a_name_box_changed_is_recorded_as_box_stored_it(tmp_path):
+    two = {"https://cdn.agentmail.example/a1": PDF, "https://cdn.agentmail.example/a2": PDF + b" (a different invoice)"}
+    gate, store, m, b, *_ = make(tmp_path, [_invoice(1, "a1"), _invoice(2, "a2")], plan=_file_each, downloads=two)
+    gate.poll()
+    names = [store.file_row(r["file"])["name"] for r in _results(store)]
+    assert names == ["INV-1.pdf", "INV-1 (2).pdf"]
+
+
+def test_an_older_store_gains_the_hash_column(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    db = sqlite3.connect(path)
+    db.executescript("CREATE TABLE files (num INTEGER PRIMARY KEY AUTOINCREMENT, box_id TEXT UNIQUE NOT NULL, name TEXT NOT NULL, "
+                     "folder TEXT NOT NULL, sources TEXT NOT NULL, readers TEXT, msg TEXT, attachment INTEGER, UNIQUE (msg, attachment));"
+                     "INSERT INTO files (box_id, name, folder, sources) VALUES ('1', 'a.pdf', 'd1', '[]');")
+    db.commit(); db.close()
+    s = Store(str(path))
+    assert s.file_row("f1")["sha256"] is None
+    s.set_file_hash("f1", "ab" * 32)
+    assert s.file_row("f1")["sha256"] == "ab" * 32
+
+
+def test_hash_files_brings_older_records_up_to_date(tmp_path):
+    from unshakeable import run
+    two = {"https://cdn.agentmail.example/a1": PDF, "https://cdn.agentmail.example/a2": PDF + b" (new)"}
+    gate, store, m, b, log, _ = make(tmp_path, [_invoice(1, "a1"), _invoice(2, "a2")], plan=_file_each, downloads=two)
+    gate.poll()
+    refs = [r["file"] for r in _results(store)]
+    store.db.execute("UPDATE files SET sha256 = NULL, name = 'INV-1.pdf'")  # as an older Gate left them
+    box_ids = [store.file_row(r)["box_id"] for r in refs]
+    b.items = lambda folder: [{"id": box_ids[0], "name": "INV-1.pdf"}, {"id": box_ids[1], "name": "INV-1 (2).pdf"}]
+    b.download = lambda file_id, cap: PDF  # in Box, the two turn out to hold the same bytes
+    assert run.hash_files(gate) == {"hashed": 2, "renamed": 1, "copies": [{"file": refs[1], "copy_of": refs[0]}]}
+    assert store.file_row(refs[1])["name"] == "INV-1 (2).pdf"
+    assert run.hash_files(gate) == {"hashed": 0, "renamed": 0, "copies": []}  # safe to rerun
+
+
+def test_forget_sends_the_ids_to_pinecones_delete(monkeypatch):
+    import unshakeable.memory as memory_mod
+    seen = []
+    monkeypatch.setattr(memory_mod.net, "post_json", lambda url, body, headers=None, **kw: seen.append((url, body)) or {})
+    assert Memory("http://gw/p/1").forget(["file:f2", "file:f6"]) == 2
+    assert seen == [("http://gw/p/1/indexes/unshakeable-memory/namespaces/mail/documents/delete", {"ids": ["file:f2", "file:f6"]})]
+
+
+def test_forget_copies_drops_later_copies_and_lists_them_for_box(tmp_path):
+    from unshakeable import run
+    three = {f"https://cdn.agentmail.example/a{i}": PDF + str(i).encode() for i in (1, 2, 3)}
+    mem = FakeMemory()
+    gate, store, m, b, log, _ = make(tmp_path, [_invoice(i, f"a{i}") for i in (1, 2, 3)], plan=_file_each,
+                                     downloads=three, memory=mem)
+    gate.poll()
+    refs = [r["file"] for r in _results(store)]
+    store.db.execute("UPDATE files SET sha256 = 'same'")  # as hash-files found them: three copies of one file
+    out = run.forget_copies(gate)
+    assert [c["file"] for c in out["forgotten"]] == refs[1:] and all(c["copy_of"] == refs[0] for c in out["forgotten"])
+    assert len(out["delete_in_box"]) == 2
+    assert store.file_row(refs[0]) is not None and all(store.file_row(r) is None for r in refs[1:])
+    assert mem.forgotten == [f"file:{r}" for r in refs[1:]]
+    assert run.forget_copies(gate)["forgotten"] == []  # safe to rerun

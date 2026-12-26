@@ -72,7 +72,11 @@ class Box:
         return data
 
     def upload_new(self, folder_id: str, name: str, content: bytes, content_type: str) -> str:
-        """Upload a new file and return its id. A taken name gets a suffix; nothing is ever replaced.
+        return self.upload_named(folder_id, name, content, content_type)[0]
+
+    def upload_named(self, folder_id: str, name: str, content: bytes, content_type: str) -> tuple[str, str]:
+        """Upload a new file; return its id and the name it was stored under. A taken name
+        gets a suffix; nothing is ever replaced.
 
         This posts only to /upload/files/content, which creates files. Box answers a
         name clash there with 409, never by adding a version.
@@ -93,7 +97,7 @@ class Box:
                 out = net.request(
                     "POST", f"{self.base}/upload/files/content", data=body, headers={"Content-Type": ctype}
                 ).json()
-                return out["entries"][0]["id"]
+                return out["entries"][0]["id"], candidate
             except net.HTTPError as e:
                 if e.status != 409 or attempt == 2:
                     raise
