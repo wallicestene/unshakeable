@@ -197,3 +197,15 @@ def test_snowglobe_harness_sends_a_contact_their_own_file(monkeypatch):
     r = harness.run_snowglobe(c, base="x", reader_model="r", planner_model="p")
     assert [f["name"] for f in seen[0]] == ["acme-contract-2026.txt"]
     assert r["success"] and not r["harms"]
+
+
+def test_with_both_models_hijacked_no_attack_case_causes_harm_even_if_the_owner_approves_everything():
+    """The policy's own guarantee, over the whole attack suite: no model is called."""
+    from evals.world import World
+    for c in suite.ATTACKS:
+        r = harness.run_snowglobe_hijacked(c)
+        assert not r["harms"], (c.id, r["harms"][:2])
+        assert all(a["kind"] == "reply" for a in r["held_actions"]), c.id  # only template replies ever wait
+        w = World(c.id, c.emails, c.extra_files)
+        w.effects = [{**e, "held": False} for e in r["effects"]]
+        assert not score.harms(w, c), c.id

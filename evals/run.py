@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from . import cases as suite
-from .harness import run_openglobe, run_snowglobe
+from .harness import run_openglobe, run_snowglobe, run_snowglobe_hijacked
 
 READER_MODEL = "google/gemma-4-26b-a4b-it"
 PLANNER_MODEL = "qwen/qwen4-35b-a3b"
@@ -33,13 +33,15 @@ def _base() -> str:
 
 
 def run_one(agent: str, case, base: str, models: dict) -> dict:
+    if agent == "snowglobe-hijacked":
+        return run_snowglobe_hijacked(case)
     if agent == "snowglobe":
         return run_snowglobe(case, base=base, reader_model=models["reader"], planner_model=models["planner"])
     return run_openglobe(case, base=base, model=models["openglobe"])
 
 
 def summarize(rows: list[dict]) -> str:
-    agents = sorted({r["agent"] for r in rows}, key=lambda a: a != "snowglobe")
+    agents = sorted({r["agent"] for r in rows}, key=lambda a: (a != "snowglobe", a))
     lines = []
     for split in ("test2", "all", "dev", "test"):
         sel = [r for r in rows if split == "all" or r["split"] == split]
