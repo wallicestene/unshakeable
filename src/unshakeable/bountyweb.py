@@ -33,6 +33,7 @@ FILES = {  # served path -> (file in SITE, content type)
     "/globe.js": ("globe.js", "text/javascript; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     "/epilogue.woff2": ("epilogue.woff2", "font/woff2"),
+    "/comicneue-700.woff2": ("comicneue-700.woff2", "font/woff2"),
     "/img/card-1846.jpg": ("img/card-1846.jpg", "image/jpeg"),
     "/img/prang-poster.jpg": ("img/prang-poster.jpg", "image/jpeg"),
     "/img/nast-1880.jpg": ("img/nast-1880.jpg", "image/jpeg"),

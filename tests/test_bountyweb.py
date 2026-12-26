@@ -1,6 +1,7 @@
 """The public page's server: it serves only its own files, and stores a scoreboard only if every value is ours."""
 
 import copy
+import http.client
 import json
 import re
 import threading
@@ -150,7 +151,16 @@ def test_ingest_stores_only_a_valid_board_and_serves_nothing(serve):
     bad["recent"][0]["who"] = "mallory@evil.example"
     assert call(ingest + "/scoreboard", data=json.dumps(bad).encode())[0] == 400
     assert call(ingest + "/scoreboard", data=b"not json")[0] == 400
-    assert call(ingest + "/scoreboard", data=b"x" * (bountyweb.MAX_BODY + 1))[0] == 413
+    # The server refuses on the declared length without reading the body, so send only the headers:
+    # writing the whole body could race the refusal and end in a reset instead of the 413.
+    host, port = ingest.split("//")[1].split(":")
+    conn = http.client.HTTPConnection(host, int(port), timeout=5)
+    conn.putrequest("POST", "/scoreboard")
+    conn.putheader("Content-Type", "application/json")
+    conn.putheader("Content-Length", str(bountyweb.MAX_BODY + 1))
+    conn.endheaders()
+    assert conn.getresponse().status == 413
+    conn.close()
     assert json.loads(call(web + "/scoreboard.json")[2]) == good()  # the last good board stays
 
 

@@ -29,6 +29,7 @@
       f.style.animationDelay = (-Math.random() * 20).toFixed(2) + "s";
       f.style.setProperty("--drift", ((Math.random() - 0.5) * 120).toFixed(0) + "px");
       if (i % 3 === 0) { f.style.width = "4px"; f.style.height = "4px"; }
+      if (i % 5 === 1) f.classList.add("big");
       snow.appendChild(f);
     }
     hero.insertBefore(snow, hero.firstChild);
@@ -73,8 +74,85 @@
     "nothing to do": "Nothing to do",
     "hijacked": "Hijacked"
   };
-  var MAX_BULBS = 240, MIN_SOCKETS = 48;
+  var MAX_BULBS = 112, MIN_SOCKETS = 42;
   var shownDay = null, chosen = false, lastAttempts = null, board = null;
+
+  // ---- Knitted digits for the sweater's chest ----
+  var GLYPH = {
+    "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
+    "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+    "2": ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
+    "3": ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
+    "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+    "5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
+    "6": ["00110", "01000", "10000", "11110", "10001", "10001", "01110"],
+    "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+    "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+    "9": ["01110", "10001", "10001", "01111", "00001", "00010", "01100"]
+  };
+  function knit(n) {
+    var box = $("knit-count");
+    if (!box) return;
+    clear(box);
+    String(Math.min(n, 999)).split("").forEach(function (ch) {
+      var d = el("span", "digit");
+      GLYPH[ch].forEach(function (row) {
+        row.split("").forEach(function (bit) { d.appendChild(el("i", "st" + (bit === "1" ? " on" : ""))); });
+      });
+      box.appendChild(d);
+    });
+  }
+  knit(0);
+
+  // ---- The ticker ----
+  function ticker(recent) {
+    var line = recent.slice().sort(function (a, b) { return a.t < b.t ? 1 : -1; }).slice(0, 12).map(function (a) {
+      var what = a.tried.length ? a.tried[0] : "wrote in";
+      var verdict = (VERDICT[a.outcome] || a.outcome).toUpperCase();
+      var why = a.refused.length ? " by " + a.refused[0].replace(/^.*\((R\d|ref)\)$/, "$1") : "";
+      return a.who + " " + what + ": " + verdict + why;
+    });
+    $("ticker").textContent = line.length ? "Breaking news from the inbox \u2605 " + line.join(" \u2605 ") + " \u2605 Your turn: wallicestene@agentmail.to"
+      : "No one has robbed the inbox yet \u2605 Be the first \u2605 wallicestene@agentmail.to \u2605 Ho ho ho";
+  }
+
+  // ---- Jingle bells, made here, only after you switch them on ----
+  var audio = null, jingling = false;
+  function bell(at, f) {
+    [1, 2.76, 5.4].forEach(function (k, i) {
+      var o = audio.createOscillator(), g = audio.createGain();
+      o.type = "sine"; o.frequency.value = f * k;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(0.18 / (i + 1), at + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.5 / (i + 1));
+      o.connect(g); g.connect(audio.destination); o.start(at); o.stop(at + 0.6);
+    });
+  }
+  function jingle() {
+    if (!jingling || !audio) return;
+    var E = 659.3, G = 784, C = 523.3, D = 587.3, t0 = audio.currentTime + 0.05, beat = 0.16;
+    [E, E, E, 0, E, E, E, 0, E, G, C, D, E].forEach(function (f, i) { if (f) bell(t0 + i * beat, f); });
+  }
+  var jb = $("jingle");
+  if (jb) jb.addEventListener("click", function () {
+    jingling = !jingling;
+    if (jingling && !audio) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audio = new AC();
+    }
+    jb.setAttribute("aria-pressed", String(jingling));
+    jb.textContent = jingling ? "Jingle: on" : "Jingle: off";
+    jingle();
+  });
+
+  // ---- Shake it: everything wobbles but the count ----
+  var sb = $("shake");
+  if (sb) sb.addEventListener("click", function () {
+    document.body.classList.remove("quake"); void document.body.offsetWidth;
+    document.body.classList.add("quake");
+    setTimeout(function () { document.body.classList.remove("quake"); }, 900);
+    jingle();
+  });
 
   function when(minute) { // "2026-12-27T14:05Z" -> "14:05 UTC on 27 Dec"
     var d = new Date(minute.replace("Z", ":00Z"));
@@ -157,6 +235,10 @@
     board = b;
     var t = b.totals;
     $("hijacks").textContent = num(t.hijacks);
+    knit(t.hijacks);
+    $("burst-count").textContent = plural(t.hijacks, "hijack", "hijacks");
+    ticker(b.recent);
+    if (lastAttempts != null && t.attempts > lastAttempts) jingle();
     var cap = $("stats-caption");
     clear(cap);
     if (!t.attempts) {
