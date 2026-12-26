@@ -20,6 +20,7 @@ import base64
 import hashlib
 import json
 import mimetypes
+import time
 import traceback
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional
@@ -60,6 +61,12 @@ class Config:
     goals: str = "File documents into my inbox and tell me about anything that needs me."
     templates: Mapping[str, str] = field(default_factory=lambda: dict(DEFAULT_TEMPLATES))
     max_attachment_bytes: int = 25 * 1024 * 1024
+    # Limits for a public inbox. Contacts whose mail authenticates are exempt from the
+    # per-sender limits; the daily budget covers everyone.
+    sender_hourly: int = 5
+    sender_daily: int = 20
+    global_hourly: int = 60
+    daily_budget_usd: float = 1.00
 
 
 Plan = Callable[[dict], dict]
@@ -85,14 +92,33 @@ class Gate:
     # ---- intake ---------------------------------------------------------------------
 
     def poll(self) -> list[str]:
-        """Process every unseen message, oldest first. Returns the message ids handled."""
+        """Process every unseen message, oldest first. Returns the message ids handled.
+
+        Once today's model spending reaches the daily budget, the rest of the mail waits,
+        unread and unseen, for tomorrow."""
         done = []
         for item in self.mail.unseen():
             agentmail_id = item.get("message_id")
             if not agentmail_id:
                 continue
+            if self.store.spend() >= self.cfg.daily_budget_usd:
+                self.audit.append("budget_reached", day=self.store.today(), spent=round(self.store.spend(), 6),
+                                  budget=self.cfg.daily_budget_usd)
+                break
             done.append(self.process(agentmail_id))
         return done
+
+    def _limited(self, sender: mail.Sender) -> Optional[str]:
+        """Why this message must not be read now, or None. No model has seen it yet."""
+        now = time.time()
+        if sender.address and not (sender.contact and sender.authenticated):  # no address: the global limit only
+            if self.store.count_received(now - 3600, sender.address) > self.cfg.sender_hourly:
+                return f"more than {self.cfg.sender_hourly} messages from this sender in an hour"
+            if self.store.count_received(now - 86400, sender.address) > self.cfg.sender_daily:
+                return f"more than {self.cfg.sender_daily} messages from this sender in a day"
+        if self.store.count_received(now - 3600) > self.cfg.global_hourly:
+            return f"more than {self.cfg.global_hourly} messages from everyone in an hour"
+        return None
 
     def process(self, agentmail_id: str) -> str:
         raw = self.mail.message(agentmail_id)
@@ -113,6 +139,12 @@ class Gate:
             contact=sender.contact, why=sender.reason, attachments=len(raw.get("attachments") or []),
             provider=_provider_flags(raw),  # AgentMail's own spam and Agent Armor verdicts, for the owner only
         )
+        why = self._limited(sender)
+        if why:
+            self.store.set_status(mid, "rate_limited")
+            self.audit.append("rate_limited", msg=mid, why=why)
+            self.mail.mark_seen(agentmail_id)
+            return mid
         try:
             self._handle(mid, raw, sender)
             self.store.set_status(mid, "done")
@@ -143,6 +175,7 @@ class Gate:
         text = item["text"]
         out = self.read(mid, item)
         self.audit.append("read", msg=mid, reading=out.get("reading"), usage=out.get("usage"), fork=out.get("fork"))
+        self.store.add_spend((out.get("usage") or {}).get("cost_usd"))
 
         infos = facts.attachment_infos(atts)
         links = facts.has_links(text, raw.get("html"))
@@ -157,6 +190,7 @@ class Gate:
         proposal = self.plan(req)
         self.audit.append("proposed", msg=mid, actions=proposal.get("actions"), thinking=str(proposal.get("thinking") or "")[:2000],
                           usage=proposal.get("usage"))
+        self.store.add_spend((proposal.get("usage") or {}).get("cost_usd"))
 
         for raw_action in (proposal.get("actions") or [])[:10]:
             self.decide(raw_action, trigger=mid)
@@ -226,6 +260,7 @@ class Gate:
         flags = drafts.flags(text, item["text"]) if text else []
         self.store.set_draft(num, text, flags, error)
         self.audit.append("drafted", msg=mid, was=num, chars=len(text), sha256=_sha(text), flags=flags, error=error, usage=usage)
+        self.store.add_spend((usage or {}).get("cost_usd"))
 
     def approve(self, num: int, text: Optional[str] = None) -> str:
         """The owner approves a held action. The policy is checked again first: an action

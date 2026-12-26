@@ -34,6 +34,8 @@ def load_config(path: Path) -> tuple[Config, dict]:
         owner=raw.get("owner", "the owner"),
         goals=raw.get("goals", Config.goals),
         templates={**DEFAULT_TEMPLATES, **raw.get("templates", {})},
+        **{k: raw["limits"][k] for k in ("sender_hourly", "sender_daily", "global_hourly", "daily_budget_usd", "max_attachment_bytes")
+           if k in raw.get("limits", {})},
     )
     return cfg, raw
 
@@ -61,7 +63,12 @@ def build(cfg: Config, raw: dict) -> Gate:
     return gate
 
 
+PAUSED = DATA / "PAUSED"  # the kill switch: while this file exists, no mail is read
+
+
 def poll(gate: Gate) -> dict:
+    if PAUSED.exists():
+        return {"paused": True}
     t0 = time.monotonic()
     swept = gate.readers.sweep()
     handled = gate.poll()
@@ -71,7 +78,7 @@ def poll(gate: Gate) -> dict:
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="unshakeable")
-    ap.add_argument("command", choices=["poll", "check", "retry"])
+    ap.add_argument("command", choices=["poll", "check", "retry", "pause", "resume"])
     ap.add_argument("--config", default=str(DATA / "owner.json"))
     args = ap.parse_args(argv)
     cfg, raw = load_config(Path(args.config))
@@ -80,6 +87,10 @@ def main(argv=None) -> None:
         print(json.dumps({"gateways": sorted(gws), "inbox": cfg.inbox, "contacts": len(raw.get("contacts", {}))}))
         return
     DATA.mkdir(parents=True, exist_ok=True)
+    if args.command in ("pause", "resume"):
+        PAUSED.touch() if args.command == "pause" else PAUSED.unlink(missing_ok=True)
+        print(json.dumps({"paused": PAUSED.exists()}))
+        return
     with open(DATA / "poll.lock", "w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

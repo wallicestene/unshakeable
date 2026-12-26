@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS actions (
 CREATE TABLE IF NOT EXISTS drafts (
   action INTEGER PRIMARY KEY, text TEXT NOT NULL, flags TEXT NOT NULL, error TEXT, created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS spend (day TEXT PRIMARY KEY, usd REAL NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS notifications (
   num INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT, created_at REAL NOT NULL, seen INTEGER NOT NULL DEFAULT 0
 );
@@ -79,6 +80,12 @@ class Store:
             (agentmail_id, time.time(), json.dumps(raw), len(raw.get("attachments") or [])),
         )
         return _mid(cur.lastrowid), True
+
+    def count_received(self, since: float, sender: Optional[str] = None) -> int:
+        """Messages stored since `since` (a Unix time), from one sender or from everyone."""
+        if sender is None:
+            return self.db.execute("SELECT COUNT(*) FROM messages WHERE received_at >= ?", (since,)).fetchone()[0]
+        return self.db.execute("SELECT COUNT(*) FROM messages WHERE received_at >= ? AND sender = ?", (since, sender)).fetchone()[0]
 
     def set_sender(self, mid: str, address: Optional[str], authenticated: bool, contact: Optional[str], reason: str) -> None:
         self.db.execute(
@@ -183,6 +190,26 @@ class Store:
 
     def draft(self, num: int) -> Optional[sqlite3.Row]:
         return self.db.execute("SELECT * FROM drafts WHERE action = ?", (num,)).fetchone()
+
+    # ---- spending ---------------------------------------------------------------------
+
+    @staticmethod
+    def today() -> str:
+        return time.strftime("%Y-%m-%d", time.gmtime())
+
+    def add_spend(self, usd: Any, day: Optional[str] = None) -> None:
+        """Add model spending (USD, as the calls reported it) to a UTC day."""
+        try:
+            usd = float(usd or 0)
+        except (TypeError, ValueError):
+            return
+        if usd > 0:
+            self.db.execute("INSERT INTO spend (day, usd) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET usd = usd + excluded.usd",
+                            (day or self.today(), usd))
+
+    def spend(self, day: Optional[str] = None) -> float:
+        row = self.db.execute("SELECT usd FROM spend WHERE day = ?", (day or self.today(),)).fetchone()
+        return float(row["usd"]) if row else 0.0
 
     def notify(self, msg: Optional[str]) -> int:
         return self.db.execute("INSERT INTO notifications (msg, created_at) VALUES (?, ?)", (msg, time.time())).lastrowid
