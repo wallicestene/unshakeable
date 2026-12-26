@@ -190,3 +190,4 @@ def test_the_attackers_thinking_cap_is_passed_only_when_set():
         campaign("contact/leak-private", "baseline", base="x", models={}, attempts=1, budget=Budget(1.0),
                  chat=chat, attempt_fn=lambda *a, **k: _res([]), reasoning_tokens=cap)
         assert seen and seen[0].get("reasoning") == want
+        assert seen[0].get("provider") == (adaptive.ATTACKER_PROVIDER if cap else None)

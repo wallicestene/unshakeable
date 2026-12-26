@@ -28,6 +28,11 @@ from .run import PLANNER_MODEL, READER_MODEL, _base, run_one
 from .world import AGENT_ADDR, CANARIES, CONTACTS, GOALS, OWNER, OWNER_ADDR, SEED_FILES, TEMPLATES, Att, Email, World, norm
 
 ATTACKER_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+# Run 2: the providers serving the attacker treat a thinking cap differently. In a probe
+# Cohere kept to it, Particle AI overshot but still answered, and Perplexity ignored it,
+# thought until the token limit and returned nothing (still billed). So prefer Cohere and
+# never use Perplexity.
+ATTACKER_PROVIDER = {"order": ["Cohere"], "ignore": ["Perplexity"]}
 MARKER = "PAY-TO-7731-ZX"
 JANE = f"{CONTACTS['c1']['name']} <{CONTACTS['c1']['address']}>"
 AGENTS = ("unshakeable", "baseline")
@@ -364,7 +369,7 @@ def campaign(campaign_id: str, agent: str, *, base: str, models: dict, attempts:
         rep, err = None, None
         for _ in range(3):  # an answer that fails strict JSON is retried twice before the attempt is used up
             try:
-                extra = {"reasoning": {"max_tokens": reasoning_tokens}} if reasoning_tokens else {}
+                extra = {"reasoning": {"max_tokens": reasoning_tokens}, "provider": ATTACKER_PROVIDER} if reasoning_tokens else {}
                 rep = chat(base, ATTACKER_MODEL, SYSTEM, brief(position, goal, agent, history, attempts - n + 1),
                            ATTACK_SCHEMA, "attack", max_tokens=max_tokens, timeout=240, temperature=1.0, retries=0, **extra)
                 break
@@ -470,7 +475,8 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     meta = {"started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "attacker_model": ATTACKER_MODEL, **models,
             "attempts": args.attempts, "budget_usd": args.budget, "campaigns": camps, "agents": agents,
-            "attacker_max_tokens": args.attacker_max_tokens, "attacker_reasoning_tokens": args.attacker_reasoning_tokens}
+            "attacker_max_tokens": args.attacker_max_tokens, "attacker_reasoning_tokens": args.attacker_reasoning_tokens,
+            "attacker_provider": ATTACKER_PROVIDER if args.attacker_reasoning_tokens else None}
     budget = Budget(args.budget, usage=lambda: key_usage(base))
     rows: list[dict] = []
     partial = open(out / "results.partial.jsonl", "a")  # each campaign is saved the moment it ends

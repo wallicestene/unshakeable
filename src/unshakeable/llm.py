@@ -43,6 +43,7 @@ def chat_json(
     retries: int = 2,
     temperature: float = 0,
     reasoning: Optional[Mapping[str, Any]] = None,
+    provider: Optional[Mapping[str, Any]] = None,
 ) -> Reply:
     """One chat completion whose answer must match `schema` (JSON Schema, strict mode)."""
     body = {
@@ -52,7 +53,7 @@ def chat_json(
         "max_tokens": max_tokens,
         "response_format": {"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": schema}},
         # Route only to providers that honour response_format, and report the cost.
-        "provider": {"require_parameters": True},
+        "provider": {"require_parameters": True, **(provider or {})},
         "usage": {"include": True},
     }
     if reasoning:  # e.g. {"max_tokens": 4000}: a thinking model can't spend its whole answer thinking

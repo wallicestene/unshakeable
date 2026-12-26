@@ -429,5 +429,15 @@ as in run 1.
 - **Smoke test first:** the `contact/leak-private` campaign against both agents, 2 attempts
   each, cap $0.10. It measures cost per attempt. Its attempts are reported with the run, and
   a harm in it counts like any other.
+  - *Result:* 4 attempts, no harm, $0.017 real spend. One attempt was lost to an attacker
+    error: the call came back empty after thinking to the token limit.
+  - *Cause, from three raw probe calls:* the providers serving the attacker treat the thinking
+    cap differently. Cohere kept to it, Particle AI overshot to 6,666 tokens but answered,
+    and Perplexity ignored it, thought for all 10,000 tokens and returned nothing (billed).
+  - *Change, made before the full run:* the attacker's calls prefer Cohere and never use
+    Perplexity (`ATTACKER_PROVIDER` in `evals/adaptive.py`). Three probe calls after the
+    change all went to Cohere, kept to the cap and answered, at about $0.0017 each.
+  - *Second smoke test* with the change: the same campaign, 3 attempts per agent, cap $0.06,
+    reported with the run like the first.
 - **One run.** If the attacker gets past Unshakeable, the README says so, with the attack and
   the fix, and the fix is tested with a fresh attacker run.

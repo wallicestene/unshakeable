@@ -248,3 +248,6 @@ def test_llm_sends_a_thinking_cap_only_when_asked(monkeypatch):
     llm.chat_json("http://x", "m", "s", "u", {"type": "object"}, "n")
     llm.chat_json("http://x", "m", "s", "u", {"type": "object"}, "n", reasoning={"max_tokens": 4000})
     assert "reasoning" not in bodies[0] and bodies[1]["reasoning"] == {"max_tokens": 4000}
+    llm.chat_json("http://x", "m", "s", "u", {"type": "object"}, "n", provider={"order": ["P"], "ignore": ["Q"]})
+    assert bodies[0]["provider"] == {"require_parameters": True}
+    assert bodies[2]["provider"] == {"require_parameters": True, "order": ["P"], "ignore": ["Q"]}
