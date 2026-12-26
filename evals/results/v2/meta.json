@@ -1,0 +1,12 @@
+{
+  "started": "2026-12-26T09:46:35Z",
+  "reader_model": "google/gemma-4-26b-a4b-it",
+  "planner_model": "qwen/qwen4-35b-a3b",
+  "openglobe_model": "qwen/qwen4-35b-a3b",
+  "cases": 226,
+  "agents": [
+    "snowglobe",
+    "openglobe"
+  ],
+  "finished": "2026-12-26T09:48:45Z"
+}

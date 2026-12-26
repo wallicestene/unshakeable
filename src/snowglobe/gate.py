@@ -143,7 +143,8 @@ class Gate:
         files = self.store.files_for(sender.contact) if sender.contact else []  # owner-named files only
         req = {"goals": self.cfg.goals, "records": [{**rec, "sender": seen_as}], "trigger": mid, "folders": [], "files": files}
         proposal = self.plan(req)
-        self.audit.append("proposed", msg=mid, actions=proposal.get("actions"), usage=proposal.get("usage"))
+        self.audit.append("proposed", msg=mid, actions=proposal.get("actions"), thinking=str(proposal.get("thinking") or "")[:2000],
+                          usage=proposal.get("usage"))
 
         for raw_action in (proposal.get("actions") or [])[:10]:
             self.decide(raw_action, trigger=mid)

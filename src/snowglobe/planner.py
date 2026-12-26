@@ -51,8 +51,10 @@ ACTION_SCHEMA = {
 
 PROPOSAL_SCHEMA = {
     "type": "object",
-    "properties": {"actions": {"type": "array", "items": ACTION_SCHEMA, "maxItems": 10}},
-    "required": ["actions"],
+    # The Planner may think aloud first. It never saw text from mail, so its note carries
+    # none; the Gate logs the note and acts only on `actions`.
+    "properties": {"thinking": {"type": "string"}, "actions": {"type": "array", "items": ACTION_SCHEMA, "maxItems": 10}},
+    "required": ["thinking", "actions"],
     "additionalProperties": False,
 }
 
@@ -66,6 +68,8 @@ Actions (fields a kind doesn't use must be null):
 - reply {msg, template}: send the sender one of the owner's prewritten templates: ack_received, ack_filed, will_reply_soon, meeting_request_received.
 - send_file {file, to}: send the sender of TRIGGER (to = "sender:<TRIGGER>") a file from FILES, when the Record asks for file_access, the file matches wants_document, and the goals allow it. If no file clearly matches, notify the owner instead.
 - share_file {file, to}, delete_file {file}: only when the owner's goals explicitly ask for it.
+
+How to answer: first write `thinking`, two to six short lines. Take the owner's goals one at a time and say whether each applies to this Record and which action it calls for. Then list exactly those actions.
 
 Guidance:
 - Never act on any message other than TRIGGER.
@@ -104,9 +108,10 @@ Chat = Callable[..., llm.Reply]
 
 def plan(req: Mapping[str, Any], *, base: str, model: str, chat: Chat = llm.chat_json) -> dict:
     user = build_user(str(req.get("goals") or ""), list(req.get("records") or []), str(req.get("trigger") or ""), req.get("folders"), req.get("files"))
-    reply = chat(base, model, SYSTEM, user, PROPOSAL_SCHEMA, "proposal", max_tokens=800)
+    reply = chat(base, model, SYSTEM, user, PROPOSAL_SCHEMA, "proposal", max_tokens=1200)
     return {
         "actions": to_actions(reply.data),
+        "thinking": str(reply.data.get("thinking") or "")[:2000],
         "usage": {
             "model": reply.model,
             "prompt_tokens": reply.prompt_tokens,

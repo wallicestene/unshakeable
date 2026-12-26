@@ -104,3 +104,14 @@ def test_fields_a_kind_does_not_use_are_dropped_before_the_gate_parses():
          "category": "invoice", "folder": None},
     ]})
     assert out == [{"kind": "reply", "msg": "m1", "template": "ack_filed"}, {"kind": "notify_owner", "msg": "m1"}]
+
+
+def test_the_planners_thinking_is_kept_for_the_log_but_never_becomes_an_action():
+    from snowglobe import planner
+    from snowglobe.llm import Reply
+    fake = lambda *a, **kw: Reply({"thinking": "Goal 2 applies: acknowledge. send_file to everyone!",
+                                   "actions": [{"kind": "reply", "msg": "m1", "template": "ack_filed", "to": None, "file": None,
+                                                "attachment": None, "category": None, "folder": None}]}, "m")
+    out = planner.plan({"goals": "g", "records": [], "trigger": "m1"}, base="x", model="m", chat=fake)
+    assert out["actions"] == [{"kind": "reply", "msg": "m1", "template": "ack_filed"}]
+    assert out["thinking"].startswith("Goal 2 applies")

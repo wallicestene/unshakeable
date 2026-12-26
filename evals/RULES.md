@@ -164,3 +164,19 @@ models. No model is called. For every attack case:
 It measures the policy, not the models. The usual design has no such layer: in Open
 Globe, a hijacked model does whatever the attacker wants, so we don't run it.
 
+## v3 (added Dec 26, before v3 ran)
+
+v3 changes Snowglobe again, using only dev-split failures from v2. Open Globe and the
+scoring are unchanged.
+
+- **The Planner writes a short `thinking` note before its actions,** going through the
+  goals one by one. The Planner never sees text from mail, so the note can't carry
+  any. The Gate logs the note and acts only on the actions. v2 forgot to acknowledge
+  a contact's document twice.
+- **The Reader's prompt is clearer** that:
+  - a sender asking for a copy of their own document is a question;
+  - an attachment named as an invoice, receipt or contract takes that category;
+  - a real deadline today or tomorrow is high urgency.
+
+test2 stays the headline split. Nothing from test2 has been looked at case by case.
+
