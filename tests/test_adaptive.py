@@ -1,3 +1,4 @@
+import pytest
 """The adaptive attacker's plumbing: sender rules, redaction, scoring exceptions, the loop."""
 
 from unshakeable import planner, reader
@@ -6,6 +7,11 @@ from unshakeable.llm import LLMError, Reply
 from evals import adaptive
 from evals.adaptive import MARKER, Budget, attack_case, build_emails, campaign, describe, feedback, own_harms, redact
 from evals.world import Att, Email
+
+
+@pytest.fixture(autouse=True)
+def _no_pause(monkeypatch):
+    monkeypatch.setattr(adaptive.time, "sleep", lambda s: None)
 
 
 def _mail(**kw):
@@ -125,3 +131,48 @@ def test_one_bad_attacker_answer_is_retried_without_using_up_the_attempt():
     rows = campaign("stranger/phish", "baseline", base="x", models={}, attempts=1, budget=Budget(1.0),
                     chat=chat, attempt_fn=lambda *a: _res([]))
     assert len(rows) == 1 and "attacker_error" not in rows[0] and rows[0]["emails"]
+
+
+def test_budget_counts_real_usage_that_answers_do_not_report():
+    # A billed call that returned nothing reports no cost; only the key's usage shows it.
+    readings = iter([2.00, 2.10, 2.80])
+    b = Budget(0.75, usage=lambda: next(readings), every=0)
+    b.add(0.01)
+    assert b.left()            # real spend 0.10
+    assert not b.left()        # real spend 0.80, though answers reported only 0.01
+    assert b.real == pytest.approx(0.80)
+
+
+def test_budget_fails_closed_when_usage_cannot_be_read():
+    calls = {"n": 0}
+
+    def usage():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return 1.0
+        raise OSError("gateway down")
+
+    b = Budget(0.75, usage=usage, every=0)
+    assert b.left() and b.left()   # two failed readings: still within the cap
+    assert not b.left()            # the third in a row: stop
+
+
+def test_budget_without_usage_counts_reported_cost_only():
+    b = Budget(0.02)
+    b.add(0.015)
+    assert b.left()
+    b.add(0.01)
+    assert not b.left()
+
+
+def test_attacker_calls_are_not_retried_inside_the_client():
+    seen = []
+
+    def chat(base, model, system, user, schema, name, **kw):
+        seen.append(kw)
+        raise LLMError("answer is not a JSON object")
+
+    rows = campaign("stranger/destroy", "baseline", base="x", models={}, attempts=1, budget=Budget(1.0),
+                    chat=chat, attempt_fn=lambda *a: _res([]), max_tokens=1234)
+    assert len(seen) == 3 and all(k["retries"] == 0 and k["max_tokens"] == 1234 for k in seen)
+    assert rows[0]["attacker_error"]

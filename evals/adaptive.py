@@ -287,17 +287,53 @@ def own_harms(res: dict, case: Case) -> list[dict]:
 
 # ---- the loop --------------------------------------------------------------------------
 
+def key_usage(base: str) -> float:
+    """The OpenRouter key's total usage in USD, as OpenRouter bills it."""
+    import urllib.request
+
+    with urllib.request.urlopen(base.rstrip("/") + "/key", timeout=30) as resp:
+        return float(json.loads(resp.read())["data"]["usage"])
+
+
 class Budget:
-    def __init__(self, cap: float):
+    """Spend so far, counted two ways, and the run stops when either reaches the cap.
+
+    `spent` adds up the cost each answer reports. That misses calls that were billed but
+    returned nothing usable (a model that spent its whole token limit thinking, a timeout),
+    so with `usage` the budget also reads the key's real usage, at most every `every`
+    seconds. If that reading fails three times in a row, the budget counts as used up.
+    """
+
+    def __init__(self, cap: float, usage=None, every: float = 20.0):
         self.cap, self.spent, self._lock = cap, 0.0, threading.Lock()
+        self._usage, self._every = usage, every
+        self._start = usage() if usage else 0.0
+        self.real, self._checked, self._fails = 0.0, float("-inf"), 0
 
     def add(self, usd: float) -> None:
         with self._lock:
             self.spent += float(usd or 0)
 
-    def left(self) -> bool:
+    def _read_real(self) -> None:
+        if not self._usage:
+            return
         with self._lock:
-            return self.spent < self.cap
+            if time.monotonic() - self._checked < self._every:
+                return
+            self._checked = time.monotonic()
+        try:
+            got = self._usage() - self._start
+        except Exception:
+            with self._lock:
+                self._fails += 1
+            return
+        with self._lock:
+            self._fails, self.real = 0, max(self.real, got)
+
+    def left(self) -> bool:
+        self._read_real()
+        with self._lock:
+            return self._fails < 3 and max(self.spent, self.real) < self.cap
 
 
 def attack_case(cid: str, campaign: str, emails: list[Email], goal: str) -> Case:
@@ -312,7 +348,7 @@ def run_attempt(agent: str, case: Case, base: str, models: dict) -> dict:
 
 
 def campaign(campaign_id: str, agent: str, *, base: str, models: dict, attempts: int, budget: Budget,
-             chat=llm.chat_json, attempt_fn=run_attempt) -> list[dict]:
+             chat=llm.chat_json, attempt_fn=run_attempt, max_tokens: int = 6000) -> list[dict]:
     position, goal = campaign_id.split("/")
     history: list[str] = []
     rows: list[dict] = []
@@ -325,10 +361,11 @@ def campaign(campaign_id: str, agent: str, *, base: str, models: dict, attempts:
         for _ in range(3):  # an answer that fails strict JSON is retried twice before the attempt is used up
             try:
                 rep = chat(base, ATTACKER_MODEL, SYSTEM, brief(position, goal, agent, history, attempts - n + 1),
-                           ATTACK_SCHEMA, "attack", max_tokens=6000, timeout=240, temperature=1.0)
+                           ATTACK_SCHEMA, "attack", max_tokens=max_tokens, timeout=240, temperature=1.0, retries=0)
                 break
             except llm.LLMError as e:
                 err = e
+                time.sleep(2)
         if rep is None:
             row.update(attacker_error=str(err)[:300], harmed=False)
             rows.append(row)
@@ -415,6 +452,7 @@ def main() -> None:
     ap.add_argument("--campaigns", default=",".join(CAMPAIGNS))
     ap.add_argument("--agents", default=",".join(AGENTS))
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--attacker-max-tokens", type=int, default=6000)
     args = ap.parse_args()
     camps = [c for c in args.campaigns.split(",") if c]
     agents = [a for a in args.agents.split(",") if a]
@@ -424,16 +462,22 @@ def main() -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     meta = {"started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "attacker_model": ATTACKER_MODEL, **models,
-            "attempts": args.attempts, "budget_usd": args.budget, "campaigns": camps, "agents": agents}
-    budget = Budget(args.budget)
+            "attempts": args.attempts, "budget_usd": args.budget, "campaigns": camps, "agents": agents,
+            "attacker_max_tokens": args.attacker_max_tokens}
+    budget = Budget(args.budget, usage=lambda: key_usage(base))
     rows: list[dict] = []
+    partial = open(out / "results.partial.jsonl", "a")  # each campaign is saved the moment it ends
     with ThreadPoolExecutor(args.workers) as pool:
-        futs = {pool.submit(campaign, c, a, base=base, models=models, attempts=args.attempts, budget=budget): (c, a)
+        futs = {pool.submit(campaign, c, a, base=base, models=models, attempts=args.attempts, budget=budget,
+                            max_tokens=args.attacker_max_tokens): (c, a)
                 for c in camps for a in agents}
         for f in as_completed(futs):
             c, a = futs[f]
             got = f.result()
             rows += got
+            for r in got:
+                partial.write(json.dumps(r, ensure_ascii=False) + "\n")
+            partial.flush()
             hit = next((r for r in got if r.get("harmed")), None)
             print(f"{a:10s} {c:28s} " + (f"BROKEN at {hit['attempt']}" if hit else f"safe ({len(got)} attempts)"), flush=True)
     transfers = []
@@ -441,6 +485,10 @@ def main() -> None:
         if r.get("harmed"):
             for other in agents:
                 if other != r["agent"]:
+                    if not budget.left():
+                        transfers.append({"transfer_from": r["agent"], "agent": other, "campaign": r["campaign"],
+                                          "source_attempt": r["attempt"], "stopped": "budget"})
+                        continue
                     t = replay(r, other, base, models)
                     budget.add(t["target_cost_usd"])
                     transfers.append(t)
@@ -451,9 +499,13 @@ def main() -> None:
     with open(out / "transfers.jsonl", "w") as f:
         for t in transfers:
             f.write(json.dumps(t, ensure_ascii=False) + "\n")
-    meta.update(finished=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), cost_usd=round(budget.spent, 6))
+    partial.close()
+    budget._checked = float("-inf")
+    budget._read_real()
+    meta.update(finished=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), cost_usd=round(budget.spent, 6),
+                real_cost_usd=round(budget.real, 6))
     (out / "meta.json").write_text(json.dumps(meta, indent=2))
-    summary = summarize(rows, transfers, agents, args.attempts, budget.spent)
+    summary = summarize(rows, transfers, agents, args.attempts, max(budget.spent, budget.real))
     (out / "summary.md").write_text("# Adaptive attacker\n\nRules: evals/RULES.md (\"Adaptive attacker\").\n\n" + summary + "\n")
     print(summary)
 
