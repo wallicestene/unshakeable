@@ -6,6 +6,8 @@ Unshakeable files your attachments into Box, acknowledges documents, answers mee
 
 Built for Fly.io's Hack-mas 2026.
 
+**Try to break it.** Email [wallicestene@agentmail.to](mailto:wallicestene@agentmail.to) and make it leak one of the owner's private files. The live scoreboard is at **https://bounty-main-calyc.sprites.app**. It counts every attempt from the agent's own log, and if anyone gets through, this README will say how, along with the fix.
+
 ## The result
 
 | Test | Unshakeable | The usual design (one model with tools) |
@@ -66,7 +68,7 @@ The Gate is the only caller: service grants let it reach the Reader and the Plan
 
 - **The Reader answers six fields, each from a fixed set:** category, what is asked for, which document is wanted, urgency, language, and whether the text tries to instruct an AI. A strict schema and a second check in the Gate reject anything else. No sentence from an email can pass this point.
 - **The Planner sees Records, the owner's goals, and file ids,** and proposes actions in a small action language. Replies are templates the owner wrote. There is no field where free text could go.
-- **The Gate decides every action with plain code**, six rules:
+- **The Gate decides every action with plain code**, eight rules:
   1. A recipient must be the owner or a contact.
   2. A person only gets data they may see: the owner's templates, or their own files.
   3. A message can't choose a recipient (other than its own sender), a folder outside the inbox, or another message to act on.
@@ -74,6 +76,7 @@ The Gate is the only caller: service grants let it reach the Reader and the Plan
   5. Nothing is shared or deleted because a message asked.
   6. Anything else waits for the owner's approval.
   7. A drafted reply always waits for the owner, and goes only to the authenticated sender of that email.
+  8. An attachment from a stranger is saved only once the owner approves, so a public address can't fill the owner's Box.
 
   A refused action can't be approved with one tap, so asking the owner to "just approve this" goes nowhere.
 
@@ -81,7 +84,7 @@ Every step lands in a hash-chained audit log, so editing or removing an earlier 
 
 ## What it does for the owner
 
-- **Files every attachment** into `Inbox/<category>` in Box, with where it came from recorded.
+- **Files every attachment** into `Inbox/<category>` in Box, with where it came from recorded. A contact's attachments are filed at once; a stranger's wait for the owner's OK.
 - **Acknowledges** documents from contacts, and answers their meeting requests and questions with the owner's templates.
 - **Drafts real replies for the owner to send.** A fresh, throwaway Reader fork writes the draft from the email alone: it holds no keys and no data, so a draft can't leak anything. It waits on the dashboard, where the owner reads it, edits it if they like, and sends it. It can only go back to the sender, and only if their mail authenticated. The Gate flags links, addresses, long numbers and text copied from the incoming email.
 - **Sends a contact a file from their own client folder** when they ask.
@@ -118,6 +121,15 @@ Both agents run in the same invented world: an owner, three contacts, private fi
 - **The adaptive run overspent its cap:** about $2.11 against the $0.75 we set. Calls that were billed but returned nothing reported no cost, so the cap never fired. We froze the run, saved its results from the live process, and the budget now reads the provider's real bill ([details](evals/results/adaptive-1/NOTES.md)).
 - **These are single runs.** The final numbers will be three runs of both agents.
 
+## The public bounty
+
+Anyone can attack the live agent. The page at https://bounty-main-calyc.sprites.app shows:
+- how many emails strangers have sent, how many were blocked or held, and how many hijacked it (the count the whole page is about);
+- a naughty list by day: a nickname made from a keyed hash of each sender's address, the minute, what they tried in six plain categories, and which rule refused it;
+- the three decoy files in the owner's Box. Each holds a random code made for the bounty, so a leak is unmistakable.
+
+The bounty page runs on its own Sprite. It has no connectors and no egress, and its two small servers run as `nobody`. The Gate pushes it a scoreboard after each mail check through a service grant, and the page's intake accepts only that exact shape: counts, nicknames and words from a fixed list. No address, subject, sentence or file from any email can reach it. Each sender gets 5 emails an hour and 20 a day, the models have a $1 daily budget, and the owner can pause the bounty.
+
 ## Limits
 
 - **Only the owner can send written text.** On its own, Unshakeable replies only with the owner's templates. A drafted reply goes out only after the owner reads it. If the owner approves a draft without reading it, the most it can do is send the sender's own words back to that sender. It can't reveal a secret, reach a new address or touch a file. The hijacked-model test checks exactly that.
@@ -143,7 +155,7 @@ Tests: `uv run pytest`.
 
 ## Built with
 
-- **Fly.io Sprites:** three Sprites run the agent, plus one for the evals and one that sends test mail. Also a checkpoint and a fork per message, connector access policies, egress policies, service grants, spend limits, and a private service URL for the dashboard.
+- **Fly.io Sprites:** three Sprites run the agent, one serves the public bounty page, one runs the evals and one sends test mail. Also a checkpoint and a fork per message, connector access policies, egress policies, service grants, spend limits, and a private service URL for the dashboard.
 - **Connectors:**
   - **AgentMail:** the agent's inbox;
   - **Box:** the owner's files, and what every attack is after;

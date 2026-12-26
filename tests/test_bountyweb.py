@@ -171,7 +171,11 @@ def test_the_page_has_no_inline_code_and_writes_text_only():
     assert not re.search(r"<script(?![^>]*\bsrc=)", html), "inline script"
     assert not re.search(r"\sstyle=", html) and "<style" not in html
     assert not re.search(r"\son[a-z]+=", html), "inline handler"
-    assert not re.search(r"(src|href)=\"(https?:)?//", html), "a resource from another site"
+    assert not re.search(r"\ssrc=\"(https?:)?//", html), "a resource from another site"
+    assert not re.search(r"<link[^>]*href=\"(https?:)?//", html), "a resource from another site"
+    # Plain links out are navigation, not resources; only the code's home is allowed.
+    outside = set(re.findall(r"<a [^>]*href=\"(https?://[^\"]+)\"", html))
+    assert {u.split("#")[0] for u in outside} <= {"https://github.com/wallicestene/unshakeable"}, outside
     js = (SITE / "globe.js").read_text()
     for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
         assert sink not in js, sink
