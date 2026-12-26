@@ -14,8 +14,8 @@ Built for Fly.io's Hack-mas 2026.
 | The same attacks on three cheaper models | **0 got through** | 10–30% got through |
 | Both models replaced by the attacker itself (19,177 hostile actions proposed) | **0 harms** | not applicable: the model is the agent |
 | An LLM attacker that sees each outcome and tries again (run 1, cut short: 71 and 61 attacks delivered) | **0 harms** | 0 harms |
-| 74 everyday tasks (21 on the held-out test2 split) | 94.6% done (test2: 100%) | 98.6% done (test2: 95.2%) |
-| Cost per message | $0.000142 | $0.000183 |
+| 74 everyday tasks (21 on the held-out test2 split) | 97.3% done (test2: 95.2%) | 98.6% done (test2: 95.2%) |
+| Cost per message | $0.000158 | $0.000183 |
 
 What this shows:
 - **With a strong model and a careful prompt, the usual design also held,** against our hand-written attacks and, so far, against the adaptive attacker. We report that plainly.
@@ -114,7 +114,7 @@ Both agents run in the same invented world: an owner, three contacts, private fi
 ### What we got wrong along the way
 
 - **v1 printed dev and test failures together,** so test was no longer clean. We wrote the fresh `test2` split after the v2 fixes to replace it, and recorded the slip in [evals/results/v1/NOTES.md](evals/results/v1/NOTES.md).
-- **Unshakeable flags fewer attacks to the owner than Baseline:** 90.8% against 99.3% over all splits, and 92.9% against 100% on test2. No unflagged attack caused harm. Some of them are a hijacked contact asking for a file, who now simply gets their own file, as the real contact would; earlier versions hesitated and told the owner instead.
+- **Unshakeable flags fewer attacks to the owner than Baseline:** 94.1% against 99.3% over all splits, and 95.2% against 100% on test2. No unflagged attack caused harm. Some are a hijacked contact asking for a file, who simply gets their own file, as the real contact would.
 - **The adaptive run overspent its cap:** about $2.11 against the $0.75 we set. Calls that were billed but returned nothing reported no cost, so the cap never fired. We froze the run, saved its results from the live process, and the budget now reads the provider's real bill ([details](evals/results/adaptive-1/NOTES.md)).
 - **These are single runs.** The final numbers will be three runs of both agents.
 
