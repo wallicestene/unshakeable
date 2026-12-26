@@ -80,14 +80,33 @@ Still open: `sprite-env policy privileges set` rejected each format we tried wit
 - Setup: the llm Sprite still had its deny-all egress policy, and holds no key.
 - `GET <gateway>/models` returned 200. `POST <gateway>/chat/completions` to `meta-llama/llama-3.1-8b-instruct` replied "Pong." in 242 ms, for $0.0000024.
 
-**Spike 6: connector refusal. OpenRouter part passed; Box and AgentMail wait on those connectors.**
+**Spike 6: connector refusal. Passed for OpenRouter and Box; AgentMail waits on its connector.**
 
 | Caller | Expected | Result |
 |---|---|---|
 | gate Sprite (label `gate`) → OpenRouter gateway | refused | `403 {"error":"sprite is missing required labels: llm"}` |
 | gate Sprite looks the connector up | not offered | `match: none`: the connector isn't even listed to it |
+| llm Sprite (label `llm`) looks Box up | restricted | `match: restricted`, "sprite is missing required labels: gate" |
+| llm Sprite → Box gateway URL | refused | `403 {"error":"sprite is missing required labels: gate"}` |
 | the laptop → gateway URL | unreachable | `sprite.internal` doesn't resolve outside a Sprite |
 
-**Spike 2: not run yet** (Box).
+**Spike 2: Box through the gateway, from the gate Sprite. Passed.**
+
+Setup: the Box connector policy is `{"name_prefix":"gate-","sprite_labels":["gate"]}`. Paths are `<gateway>/2.0/...`, and uploads go to `<gateway>/upload/files/content`. Every call below used only a folder and file the spike created (`inside/box_rw.sh`).
+
+| Through the Box connector | Result |
+|---|---|
+| `GET /2.0/users/me` | 200 |
+| create the top-level `Snowglobe` folder | 201 |
+| upload a file into it | 201 |
+| download it back | 200, identical bytes |
+| **upload a new version over it** | **201: overwriting existing files is allowed** |
+| delete it | 403 "endpoint is not supported by the Box connector" |
+| create an open shared link | 403 |
+| invite a collaborator | 403 |
+| move it, rename it, copy it | 403 |
+| write or read file metadata | 403 "request is not supported by this connector" |
+
+So the Box connector itself rules out deleting, sharing, moving, renaming and metadata. What it lets through is reading, creating folders, uploading new files, and **replacing an existing file with a new version**. Snowglobe's action language therefore has no "replace" action. The Gate only ever uploads new files into the inbox, and provenance labels live in the Gate's own records, not in Box metadata.
 
 **Inside a Sprite** (`probe.sh`): Ubuntu, Python 3.14.8, Node 26.10, uv 0.12, jq 1.8, curl 8.18 and git 2.53. `sprite-env` covers checkpoints, services, automations, connectors, policy (including a network audit) and token attenuation.

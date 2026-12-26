@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Spike 2: list the Snowglobe Box folder through the gateway, from the gate Sprite.
-#   BOX_FOLDER_ID  the folder's id, from its app.box.com/folder/<id> URL
+#   BOX_FOLDER_ID  the folder's id, from its app.box.com/folder/<id> URL. Without it, the
+#                  script finds the top-level folder named exactly "Snowglobe".
 source "$(dirname "$0")/lib.sh"
 log 02_box
-: "${BOX_FOLDER_ID:?set BOX_FOLDER_ID to the Snowglobe folder id}"
 
 say "create $GATE (label gate)"
 ensure_sprite "$GATE" gate
@@ -19,7 +19,16 @@ fi
 [ "$base" = "-" ] && base=""
 echo "$gw$base" > "$LOG_DIR/box.gw"
 
-say "list the Snowglobe folder"
+if [ -z "${BOX_FOLDER_ID:-}" ]; then
+  say "find the Snowglobe folder"
+  found=$(run_inside "$GATE" box_find.sh GW="$gw$base")
+  echo "$found"
+  BOX_FOLDER_ID=$(echo "$found" | awk '$1=="FOLDER"{print $2}')
+  [ -n "$BOX_FOLDER_ID" ] || { echo "RESULT spike 2: FAILED, create a top-level folder named Snowglobe"; exit 1; }
+fi
+echo "$BOX_FOLDER_ID" > "$LOG_DIR/box.folder"
+
+say "list the Snowglobe folder ($BOX_FOLDER_ID)"
 run_inside "$GATE" box_list.sh GW="$gw$base" FOLDER_ID="$BOX_FOLDER_ID"
 
 say "AgentMail connector, seen from $GATE (lookup only)"
