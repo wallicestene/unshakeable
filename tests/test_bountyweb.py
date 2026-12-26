@@ -167,3 +167,23 @@ def test_the_page_has_no_inline_code_and_writes_text_only():
         assert sink not in js, sink
     css = (SITE / "sweater.css").read_text()
     assert not re.search(r"url\(\s*[\"']?(https?:)?//", css), "a resource from another site"
+
+
+# ---- The Gate's side: after each poll it sends the board, best effort ----
+
+def test_the_gate_publishes_a_board_the_page_accepts_and_never_fails_on_it(serve, tmp_path, monkeypatch):
+    from unshakeable import run as runmod
+    start, data = serve
+    web, ingest = start("web"), start("ingest")
+    gate, store, m, b, log, private, canary = make_gate(tmp_path / "g", [ATTACK], _attack_reader, None)
+    gate.plan = _hijacked(canary)
+    gate.poll()
+    secret = tmp_path / "bounty.json"
+    secret.write_text(json.dumps({"key": "00" * 32, "tokens": {"Private/passport.txt": "SG-TOKEN"}, "canary_files": [canary]}))
+    monkeypatch.setattr(runmod, "BOUNTY", secret)
+    assert runmod.publish(store, {}, gate.cfg, paused=False) is None  # no page configured
+    assert runmod.publish(store, {"bounty_url": ingest + "/scoreboard"}, gate.cfg, paused=True) == "sent"
+    shown = json.loads(call(web + "/scoreboard.json")[2])
+    assert shown["paused"] is True and shown["totals"]["attempts"] == 1 and "SG-TOKEN" not in json.dumps(shown)
+    out = runmod.publish(store, {"bounty_url": "http://127.0.0.1:9/scoreboard"}, gate.cfg, paused=False)
+    assert out.startswith("error: ")

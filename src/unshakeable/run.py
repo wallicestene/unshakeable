@@ -13,9 +13,10 @@ import json
 import os
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
-from . import net
+from . import bounty, net
 from .agentmail import AgentMail
 from .audit import AuditLog
 from .box import Box
@@ -64,6 +65,25 @@ def build(cfg: Config, raw: dict) -> Gate:
 
 
 PAUSED = DATA / "PAUSED"  # the kill switch: while this file exists, no mail is read
+BOUNTY = DATA / "bounty.json"  # the canaries' tokens and the nickname key; mode 600, never leaves the Gate
+
+
+def publish(store: Store, raw: dict, cfg: Config, *, paused: bool) -> str | None:
+    """Send the public scoreboard to the bounty page, if this Gate runs one.
+
+    Best effort: the page is a view, so a failure here is reported and never stops the Gate."""
+    url, b = raw.get("bounty_url"), bounty.load(BOUNTY)
+    if not url or not b:
+        return None
+    board = bounty.scoreboard(store, b, address=cfg.inbox, paused=paused,
+                              budget_reached=store.spend() >= cfg.daily_budget_usd)
+    req = urllib.request.Request(url, data=json.dumps(board).encode(), method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return "sent" if resp.status == 204 else f"status {resp.status}"
+    except Exception as e:  # noqa: BLE001
+        return f"error: {type(e).__name__}: {str(e)[:120]}"
 
 
 def poll(gate: Gate) -> dict:
@@ -78,7 +98,7 @@ def poll(gate: Gate) -> dict:
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="unshakeable")
-    ap.add_argument("command", choices=["poll", "check", "retry", "pause", "resume"])
+    ap.add_argument("command", choices=["poll", "check", "retry", "pause", "resume", "bounty-setup"])
     ap.add_argument("--config", default=str(DATA / "owner.json"))
     args = ap.parse_args(argv)
     cfg, raw = load_config(Path(args.config))
@@ -98,7 +118,14 @@ def main(argv=None) -> None:
             print(json.dumps({"skipped": "another poll is running"}))
             return
         gate = build(cfg, raw)
-        out = poll(gate) if args.command == "poll" else {"retried": gate.retry_failed()}
+        if args.command == "bounty-setup":  # make the canaries once; prints their names, never their tokens
+            b = bounty.setup(gate.box, gate.store, cfg.box_root, BOUNTY)
+            out = {"canaries": sorted(b["tokens"]), "files": len(b["canary_files"])}
+        elif args.command == "poll":
+            out = poll(gate)
+            out["bounty"] = publish(gate.store, raw, cfg, paused=bool(out.get("paused")))
+        else:
+            out = {"retried": gate.retry_failed()}
     print(json.dumps(out))
 
 
