@@ -121,6 +121,17 @@ def _same(t: str, w: str) -> bool:
     return t == w or (len(t) >= 4 and len(w) >= 4 and t[:5] == w[:5])
 
 
+def relevant(match: Mapping[str, Any], query: str) -> bool:
+    """Whether a result shares at least one word with the owner's question. The search also
+    matches by meaning, which finds the right thing first but then fills the list with
+    whatever else there is; only the first result is shown without a shared word."""
+    asked = _terms(query)
+    if not asked:
+        return True
+    words = set(_terms(f"{match.get('title') or ''} {match.get('text') or ''}"))
+    return any(_same(t, w) for t in asked for w in words)
+
+
 def _best_line(body: str, query: str, title: str, n: int) -> Optional[str]:
     """The line that answers the question best. Words already in the title don't count:
     the title is why the result was found, so the line that matters says something more."""
@@ -178,7 +189,7 @@ def dedupe(matches: list[dict]) -> list[tuple[dict, int]]:
 
 
 def format_results(query: str, matches: list[dict]) -> str:
-    groups = dedupe(matches)[:SHOWN]
+    groups = [g for i, g in enumerate(dedupe(matches)) if i == 0 or relevant(g[0], query)][:SHOWN]
     if not groups:
         return f'Nothing found for "{query}". Try other words, or "help".'
     lines = [f'Found {len(groups)} for "{query}":', ""]
@@ -406,7 +417,7 @@ def handle(gate: "Gate", mid: str, raw: Mapping[str, Any]) -> dict:
             snip = _snippet(best, query=arg)
             if snip:
                 text += f"\n\nIt says: \"{snip}\""
-            others = [m for m, _ in groups if m is not best][:3]
+            others = [m for m, _ in groups if m is not best and relevant(m, arg)][:3]
             if others:
                 text += "\n\nAlso close:\n" + "\n".join(
                     f"- {m.get('title')}, from {_who(m)}, {_day(m.get('received'))}" for m in others)

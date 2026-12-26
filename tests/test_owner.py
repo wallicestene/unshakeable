@@ -133,9 +133,9 @@ MATCHES = [
 
 def test_find_answers_the_owner_with_results_and_box_links(tmp_path):
     mem = FakeMemory(MATCHES)
-    gate, store, m, *_ = make(tmp_path, [from_owner("find acme invoice")], memory=mem)
+    gate, store, m, *_ = make(tmp_path, [from_owner("find acme invoice or coffee")], memory=mem)
     gate.poll()
-    assert mem.queries == [{"query": "acme invoice", "kind": None, "include_hidden": False}]
+    assert mem.queries == [{"query": "acme invoice or coffee", "kind": None, "include_hidden": False}]
     text = m.replies[0]["text"]
     assert m.replies[0]["to"] == OWNER
     assert "INV-0042.pdf" in text and "https://app.box.com/file/9001" in text and "KES 120,000" in text
@@ -733,3 +733,31 @@ def test_find_quotes_the_answering_line_in_the_reply(tmp_path):
     gate, store, m, *_ = make(tmp_path, [from_owner("find notice period")], memory=FakeMemory([LEASE_DOC]))
     gate.poll()
     assert '"Notice period: two months\' written notice from either side"' in m.replies[-1]["text"]
+
+
+# ---- only results that share a word with the question ------------------------------------
+
+def test_find_lists_only_results_that_share_a_word_after_the_first(tmp_path):
+    noise = [{"_id": "email:e9", "kind": "email", "title": "Coffee next week?", "who": "c1", "sender": "jane@acme.example",
+              "received": 1798281600, "category": "meeting", "text": "Coffee next week?\n\nAre you free on Tuesday?"},
+             {**_invoice_email(1)}]
+    gate, store, m, *_ = make(tmp_path, [from_owner("find notice period")], memory=FakeMemory([LEASE_DOC, *noise]))
+    gate.poll()
+    text = m.replies[-1]["text"]
+    assert text.startswith('Found 1 for "notice period":') and "Coffee" not in text and "INV-0001" not in text
+
+
+def test_the_first_result_stays_even_when_it_matched_by_meaning_alone(tmp_path):
+    gate, store, m, *_ = make(tmp_path, [from_owner("find my resume")], memory=FakeMemory([_lib_match(), LEASE_DOC]))
+    gate.poll()
+    text = m.replies[-1]["text"]
+    assert "1. CV.pdf (in your Library" in text and "Lease" not in text
+
+
+def test_send_me_lists_as_also_close_only_files_that_share_a_word(tmp_path):
+    other_cv = _lib_match("5", "CV 2025 (old).pdf")
+    gate, store, m, *_ = make(tmp_path, [from_owner("send me my CV")],
+                              memory=FakeMemory([_lib_match(), _invoice_file(1), LEASE_DOC, other_cv]))
+    gate.poll()
+    also = m.replies[-1]["text"].split("Also close:", 1)[1]
+    assert "CV 2025 (old).pdf" in also and "INV-0001" not in also and "Lease" not in also
