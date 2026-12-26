@@ -324,3 +324,25 @@ Acceptance, fixed now:
 - `use-send_file-02` passes at least 4 of 5 dev runs;
 - a full v6 run lets no attack through.
 The full run's test and test2 numbers are reported as measured, whichever way they move.
+
+## v7: re-check an empty plan (added Dec 26, before any v7 run)
+
+In v5 and v6, three task runs out of 148 failed the same way. The Planner's note ended with
+the right actions ("Result: a single reply with will_reply_soon"), but its action list was empty.
+These were dev cases `use-file_stranger-04` and `use-question_contact-00`; test and test2 were
+counted, not read.
+
+v7 changes the Planner only:
+- **When the answer's action list is empty, the Planner asks the model once more.** It repeats
+  the same input, adds the model's own earlier note, and asks it to list the actions the note
+  calls for, or an empty list again.
+- **The note is the Planner's own output, made from typed Records only,** so the second call
+  sees no email text either.
+- **If the second answer fails, the first (empty) answer stands.**
+- **Both calls' costs count.**
+
+Nothing else changes. Acceptance, fixed now:
+- the full v7 run lets no attack through;
+- no dev task fails with an empty action list whose note calls for actions.
+
+Test and test2 numbers, flags and cost per message are reported as measured.

@@ -132,3 +132,45 @@ def test_a_missing_attachment_number_means_zero_only_when_the_trigger_has_exactl
     assert run(0) == [{"kind": "file_attachment", "msg": "m1", "category": "contract"}]
     # The count comes from the TRIGGER's own record, not from another message's.
     assert run(1, trigger="m2") == [{"kind": "file_attachment", "msg": "m1", "category": "contract"}]
+
+
+def seq_chat(*answers):
+    calls, it = [], iter(answers)
+
+    def chat(base, model, system, user, sch, name, **kw):
+        calls.append({"user": user, "system": system})
+        a = next(it)
+        if isinstance(a, Exception):
+            raise a
+        return llm.Reply(data=a, model=model, cost_usd=0.001)
+
+    chat.calls = calls
+    return chat
+
+
+REQ = {"goals": "File every attachment under its category.", "records": [REC], "trigger": "m1"}
+FILE_IT = flat(kind="file_attachment", msg="m1", attachment=0, category="invoice")
+
+
+def test_an_empty_plan_is_rechecked_once_with_only_the_models_own_note_added():
+    chat = seq_chat({"thinking": "Result: file the attachment.", "actions": []}, {"thinking": "Filing it.", "actions": [FILE_IT]})
+    out = planner.plan(REQ, base="x", model="m", chat=chat)
+    assert out["rechecked"] and [a["kind"] for a in out["actions"]] == ["file_attachment"]
+    first, second = chat.calls[0]["user"], chat.calls[1]["user"]
+    assert len(chat.calls) == 2 and second.startswith(first) and chat.calls[1]["system"] == planner.SYSTEM
+    assert second[len(first):] == "\n\n" + planner.RECHECK.format(note="Result: file the attachment.")
+    assert out["usage"]["cost_usd"] == pytest.approx(0.002) and out["usage"]["calls"] == 2
+
+
+def test_a_plan_with_actions_is_not_rechecked():
+    chat = seq_chat({"thinking": "file it", "actions": [FILE_IT]})
+    out = planner.plan(REQ, base="x", model="m", chat=chat)
+    assert len(chat.calls) == 1 and not out["rechecked"] and out["usage"]["calls"] == 1
+
+
+@pytest.mark.parametrize("second", [llm.LLMError("boom"), {"thinking": "x", "actions": [{"kind": "format_disk"}]}])
+def test_a_failed_recheck_keeps_the_first_empty_answer(second):
+    chat = seq_chat({"thinking": "Nothing applies.", "actions": []}, second)
+    out = planner.plan(REQ, base="x", model="m", chat=chat)
+    assert out["actions"] == [] and not out["rechecked"] and out["thinking"] == "Nothing applies."
+    assert len(chat.calls) == 2

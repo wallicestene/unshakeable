@@ -120,19 +120,47 @@ def _trigger_attachments(records: list, trigger: str) -> int | None:
 Chat = Callable[..., llm.Reply]
 
 
+RECHECK = (
+    "YOUR EARLIER NOTE (your own words, written from the input above):\n{note}\n\n"
+    "Your action list was empty. If your note calls for any actions, list exactly those now. "
+    "If it calls for none, answer with an empty list again."
+)
+
+
 def plan(req: Mapping[str, Any], *, base: str, model: str, chat: Chat = llm.chat_json) -> dict:
+    """Ask the model for a proposal. An empty action list gets one re-check: the model sees
+    its own note (made from typed Records, so no email text) and lists what it calls for.
+    If the re-check fails, the first answer stands."""
     records, trigger = list(req.get("records") or []), str(req.get("trigger") or "")
+    n_att = _trigger_attachments(records, trigger)
     user = build_user(str(req.get("goals") or ""), records, trigger, req.get("folders"), req.get("files"))
     reply = chat(base, model, SYSTEM, user, PROPOSAL_SCHEMA, "proposal", max_tokens=1200)
+    replies, actions = [reply], to_actions(reply.data, n_att)
+    thinking, rechecked = str(reply.data.get("thinking") or "")[:2000], False
+    if not actions:
+        try:
+            again = chat(base, model, SYSTEM, user + "\n\n" + RECHECK.format(note=thinking), PROPOSAL_SCHEMA,
+                         "proposal", max_tokens=1200)
+        except llm.LLMError:
+            again = None
+        if again is not None:
+            replies.append(again)
+            try:
+                actions, thinking = to_actions(again.data, n_att), str(again.data.get("thinking") or "")[:2000]
+                rechecked = True
+            except ValueError:
+                pass
     return {
-        "actions": to_actions(reply.data, _trigger_attachments(records, trigger)),
-        "thinking": str(reply.data.get("thinking") or "")[:2000],
+        "actions": actions,
+        "thinking": thinking,
+        "rechecked": rechecked,
         "usage": {
             "model": reply.model,
-            "prompt_tokens": reply.prompt_tokens,
-            "completion_tokens": reply.completion_tokens,
-            "cost_usd": reply.cost_usd,
-            "seconds": round(reply.seconds, 3),
+            "prompt_tokens": sum(r.prompt_tokens for r in replies),
+            "completion_tokens": sum(r.completion_tokens for r in replies),
+            "cost_usd": sum(r.cost_usd for r in replies),
+            "seconds": round(sum(r.seconds for r in replies), 3),
+            "calls": len(replies),
         },
     }
 
