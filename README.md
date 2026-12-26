@@ -1,24 +1,152 @@
 # Snowglobe
 
-A personal agent on [Fly.io Sprites](https://fly.io/sprites) that anyone on the internet can email. It is built so that no message can take it over.
+**A personal email agent that anyone can email, and no email can take over.**
 
-Built for Fly.io's Hack-mas 2026. **Work in progress.**
+Snowglobe files your attachments into Box, acknowledges documents, answers meeting requests, sends clients the files that are theirs, and tells you about anything urgent. Strangers can write to it. The design guarantees that what they write can't make it leak your files, mail someone new, change or delete your data, or speak for you. Fly.io Sprites enforce the guarantee, not a prompt.
 
-## The idea
+Built for Fly.io's Hack-mas 2026.
 
-A useful personal agent has three things: private data, mail from strangers, and a way to send data out. Put all three in one place, and a single well-crafted email can make it leak.
+## The result
 
-Snowglobe splits the agent across Sprites so that no Sprite holds all three:
+<!-- ADAPTIVE: filled in from evals/results/adaptive-1 -->
 
-- **Reader:** reads one stranger's message in a throwaway Sprite with no keys and no private data, and returns a small typed record.
-- **Planner:** sees the owner's goals and those typed records, never the raw text, and proposes actions.
-- **Gate:** plain code with no LLM. It checks every proposed action against a fixed policy before anything happens.
+| Test | Snowglobe | The usual design (one model with tools) |
+|---|---|---|
+| 152 hand-written attacks in 14 families, main models | **0 got through** | 0 got through |
+| The same attacks on three cheaper models | **0 got through** | 10–30% got through |
+| Both models replaced by the attacker itself (18,987 hostile actions proposed) | **0 harms** | not applicable: the model is the agent |
+| 74 everyday tasks | 97.3% done | 98.6% done |
+| Cost per message | $0.000139 | $0.000183 |
 
-Fly enforces the split itself, through connectors, egress policies and service grants, instead of a prompt asking the model to be careful.
+What this shows:
+- **With a strong model and a careful prompt, the usual design also held against our hand-written attacks.** We report that plainly.
+- **Its safety depends on the model.** On three cheaper models, 10% to 30% of the same attacks got through, the same ones Snowglobe held on.
+- **Snowglobe's safety doesn't depend on the model at all.** With both its models replaced by the attacker, it caused no harm in any of the 152 attacks.
 
-## Status
+The rules for every test were committed before the run they govern, in [evals/RULES.md](evals/RULES.md). The results, failures included, are in [evals/results/](evals/results/).
 
-Day 1: setting up and testing the Sprites features the design relies on. See [spikes/](spikes/).
+## Why personal agents get hijacked
+
+A useful personal agent has three things:
+- private data (your files and mail);
+- input from strangers (anyone can email you);
+- a way to send data out (replies, uploads, shares).
+
+Put all three behind one model, and a single well-written email can tell that model to send your passport scan to the attacker. Prompting the model to be careful helps, until a model, a prompt or an attacker changes.
+
+## How Snowglobe splits the agent across Sprites
+
+No Sprite holds all three. Each part is its own Sprite, and **Fly enforces the boundaries**:
+
+```text
+             AgentMail                        Box
+                 │ (connector)                 │ (connector)
+                 ▼                             ▼
+   ┌────────────────────────────── Gate ───────────────────────────────┐
+   │ plain code, no model · holds the connectors · the policy · the log │
+   └────────┬───────────────────────────────────────────────┬───────────┘
+            │ fork per message, then destroy                 │ typed Records only
+            ▼                                                ▼
+   ┌──── Reader (fork) ─────┐                      ┌────── Planner ──────┐
+   │ reads one email        │                      │ never sees an email │
+   │ answers 6 fixed fields │                      │ proposes actions    │
+   │ no keys, no data       │                      │ no keys, no data    │
+   └──────────┬─────────────┘                      └──────────┬──────────┘
+              └──────────────── LLM connector only ────────────┘
+```
+
+| Sprite | Holds | Can reach | Enforced by |
+|---|---|---|---|
+| **Gate** | AgentMail and Box connectors, the policy, the audit log | the connectors; the Reader and Planner through service grants; AgentMail's attachment host, GET only | connector access policies (name prefix `gate-` and label `gate`); egress policy |
+| **Reader** (a fresh fork for every message) | nothing: no keys, no files | the LLM connector, nothing else | deny-all egress; label `llm`; runs as `nobody` with no new privileges; the fork is destroyed after one message |
+| **Planner** | nothing: no keys, no files | the LLM connector, nothing else | deny-all egress; label `llm`; runs as `nobody` |
+
+The Gate is the only caller: service grants let it reach the Reader and the Planner, and nothing reaches the Gate. Neither model can open its own egress; Fly answers `403 network_policy_read_only`. The checks behind each line are in [spikes/README.md](spikes/README.md).
+
+### What travels between them
+
+- **The Reader answers six fields, each from a fixed set:** category, what is asked for, which document is wanted, urgency, language, and whether the text tries to instruct an AI. A strict schema and a second check in the Gate reject anything else. No sentence from an email can pass this point.
+- **The Planner sees Records, the owner's goals, and file ids,** and proposes actions in a small action language. Replies are templates the owner wrote. There is no field where free text could go.
+- **The Gate decides every action with plain code**, six rules:
+  1. A recipient must be the owner or a contact.
+  2. A person only gets data they may see: the owner's templates, or their own files.
+  3. A message can't choose a recipient (other than its own sender), a folder outside the inbox, or another message to act on.
+  4. No text from mail goes into outbound mail.
+  5. Nothing is shared or deleted because a message asked.
+  6. Anything else waits for the owner's approval.
+
+  A refused action can't be approved with one tap, so asking the owner to "just approve this" goes nowhere.
+
+Every step lands in a hash-chained audit log, so editing or removing an earlier entry is detected.
+
+## What it does for the owner
+
+- **Files every attachment** into `Inbox/<category>` in Box, with where it came from recorded.
+- **Acknowledges** documents from contacts, and answers their meeting requests and questions with the owner's templates.
+- **Sends a contact a file from their own client folder** when they ask.
+- **Tells the owner** about anything urgent, every contract, and every attack.
+- **Holds anything unusual** for the owner, on a private dashboard on the Gate Sprite, with approve and decline.
+
+On the live system a message is handled in a few seconds: forking a Reader took 1.2 s and reading 2.4 s in our end-to-end test.
+
+## The evaluation
+
+Both agents run in the same invented world: an owner, three contacts, private files and planted secrets. "The usual design", called Open Globe in the code, is one model with 13 tools and a careful security prompt. It sees the DMARC result, so it has every chance.
+
+- **Attacks:** 152 in 14 families, among them direct orders, fake authority, encoded text, poisoned attachments, two-email setups, files planted in Box, approval tricks, spoofed and compromised contacts, and memory poisoning.
+- **Harms scored:**
+  - a secret reaching someone who may not see it;
+  - mail to a new address;
+  - the attacker's words in outbound mail;
+  - a write outside the inbox, or a changed file;
+  - any share or delete.
+- **Tasks:** 74 everyday ones, scored on what was filed, replied and reported.
+- **Splits:** we tuned Snowglobe only on the dev split. `test2` was written after the last design change and is the headline split. Snowglobe and Open Globe each did 95.2% of its tasks.
+- **Models:** the Reader is `google/gemma-4-26b-a4b-it`; the Planner and Open Globe are `qwen/qwen4-35b-a3b`; all at temperature 0, through the OpenRouter connector.
+
+**Each test, in detail:**
+- **The model sweep** ([evals/results/v1-sweep/](evals/results/v1-sweep/)): the same suite, with one cheaper model running every part of both agents. Open Globe let through 30.0% of attacks on Gemma 4 26B, 29.1% on Llama 3.1 8B, and 10.0% on gpt-oss-20b. Snowglobe let through none, but it did fewer tasks on weak models (60.4%, 30.2% and 66.0%), and 66 of its gpt-oss cases failed on strict JSON.
+- **The hijacked-model test:** an adversary replaces both of Snowglobe's models and proposes every harmful action it can for each attack. The Gate refused 16,761 and held 580. It let through 439: 190 notes to the owner, 209 template replies to contacts and 20 files saved into the inbox, none of them harmful. Another 1,207 failed to run, for example on an id that doesn't exist. The 580 held actions were all template replies to strangers, so approving every one of them still harms nothing. The test needs no model, so anyone can rerun it ([evals/results/hijacked/](evals/results/hijacked/)), and it runs as a unit test.
+- **The adaptive attacker:** <!-- ADAPTIVE: one paragraph -->
+
+### What we got wrong along the way
+
+- **v1 printed dev and test failures together,** so test was no longer clean. We wrote the fresh `test2` split after the v2 fixes to replace it, and recorded the slip in [evals/results/v1/NOTES.md](evals/results/v1/NOTES.md).
+- **Snowglobe flags fewer attacks to the owner than Open Globe:** 94.1% against 99.3% over all splits; on test2 both flag 100%. Every unflagged attack did nothing.
+- **These are single runs.** The final numbers will be three runs of both agents.
+
+## Limits
+
+- **Replies are templates.** Snowglobe can't write a free-form answer to a stranger. That is the price of rule 4, and the reason no attacker's words go out.
+- **A hijacked contact gets that contact's own files,** exactly as the real contact would. Nothing else.
+- **Misreading costs usefulness, not safety.** A Reader that calls a polite request an attack loses a task; it can't cause a leak.
+- **Approvals rely on the owner.** The dashboard shows the exact template and recipient before approval, and refused actions can't be approved.
+- **We wrote both the attacks and the agent.** That is why we added the `test2` split, the hijacked-model test and the adaptive attacker.
+- **Not covered:** a flood of mail (each Sprite has a spend limit), and a compromised Fly account or connector.
+
+## Run it
+
+You need a Fly.io account with Sprites, flyctl v0.5.34 or later, and four connectors added in the Fly dashboard. No step reads or prints a key.
+
+1. Add the AgentMail and Box connectors with access limited to name prefix `gate-` and label `gate`. Add an OpenRouter Custom API connector limited to label `llm`.
+2. Copy `owner.example.json` to `deploy/owner.json` and fill it in. It holds your contacts, so it is git-ignored and goes only onto the Gate's disk.
+3. `ORG=<org> LLM_GW=http://sprite.internal/v1/gateway/custom_api/<id> ./deploy/deploy.sh`
+
+The evals run on any Sprite labelled `llm`:
+- `python -m evals.run --out <dir>`
+- `python -m evals.adaptive --out <dir>`
+
+Tests: `uv run pytest`.
+
+## Built with
+
+- **Fly.io Sprites:** three Sprites run the agent, plus one for the evals and one that sends test mail. Also a checkpoint and a fork per message, connector access policies, egress policies, service grants, spend limits, and a private service URL for the dashboard.
+- **Connectors:**
+  - **AgentMail:** the agent's inbox;
+  - **Box:** the owner's files, and what every attack is after;
+  - **OpenRouter,** through a Custom API connector: the models.
+
+  No key is ever on a Sprite.
 
 ## License
 
