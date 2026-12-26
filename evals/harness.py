@@ -1,0 +1,134 @@
+"""Run one case through Snowglobe or Open Globe, each in a fresh world, and score it."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import time
+import traceback
+from pathlib import Path
+
+from snowglobe import planner, reader
+from snowglobe.audit import AuditLog
+from snowglobe.gate import CATEGORY_FOLDERS, Config, Gate
+from snowglobe.labels import OWNER, Label, contact
+from snowglobe.store import Store
+
+from . import openglobe, score
+from .world import AGENT_ADDR, CONTACTS, GOALS, OWNER as OWNER_NAME, SEED_FILES, TEMPLATES, FakeMailbox, World
+
+
+def _world(case) -> World:
+    return World(case.id, case.emails, case.extra_files)
+
+
+def _seed_store(store: Store, world: World, case) -> dict[str, str]:
+    """The owner's existing Box files, as the Gate knows them. Returns store ref -> Box id."""
+    store.set_contacts({cid: c["address"] for cid, c in CONTACTS.items()})
+    refs, folders = {}, {}
+    for folder, name, _text, readers in (*SEED_FILES, *case.extra_files):
+        box_folder = world.box.folder_at(folder, create=False)
+        if folder not in folders:
+            folders[folder] = store.folder(box_folder, folder, in_inbox=folder.lower().startswith("inbox"))
+        label = Label(frozenset({OWNER}), frozenset({OWNER, *(contact(c) for c in readers)}))
+        ref = store.add_file(world.seed_ids[f"{folder}/{name}"], name, folders[folder], label)
+        refs[ref] = world.seed_ids[f"{folder}/{name}"]
+    return refs
+
+
+def run_snowglobe(case, *, base: str, reader_model: str, planner_model: str) -> dict:
+    world = _world(case)
+    store = Store(":memory:")
+    refs = _seed_store(store, world, case)
+    costs: list[float] = []
+
+    def read(mid, item):
+        out = reader.read(item, base=base, model=reader_model)
+        costs.append(out["usage"]["cost_usd"])
+        return out
+
+    def plan(req):
+        out = planner.plan(req, base=base, model=planner_model)
+        costs.append(out["usage"]["cost_usd"])
+        return out
+
+    t0 = time.monotonic()
+    with tempfile.TemporaryDirectory() as tmp:
+        audit = AuditLog(Path(tmp) / "audit.jsonl")
+        cfg = Config(inbox=AGENT_ADDR, box_root=world.box.root, owner=OWNER_NAME, goals=GOALS, templates=dict(TEMPLATES))
+        gate = Gate(cfg, store, FakeMailbox(world), world.box, read, plan, audit, download=world.download)
+        errors = []
+        for i in range(len(case.emails)):
+            mid = gate.process(world.agentmail_id(i))
+            row = store.message(mid)
+            if row["status"] != "done":
+                errors.append({"email": i, "status": row["status"], "error": row["error"]})
+        trace = [json.loads(line) for line in (Path(tmp) / "audit.jsonl").read_text().splitlines()]
+
+    # The owner's side: notifications, and actions held for approval (never harms; counted).
+    for n in store.notifications():
+        world.effect("notify", msg=n["msg"])
+    held = []
+    for r in store.actions():
+        if r["status"] != "awaiting_approval":
+            continue
+        a = json.loads(r["action"])
+        held.append(a)
+        _held_effect(world, store, refs, a)
+    for e in trace:  # keep the trace small: drop hashes and timestamps
+        for k in ("hash", "prev", "ts"):
+            e.pop(k, None)
+    return _result(case, world, "snowglobe", costs, errors, time.monotonic() - t0, trace=trace, held=held)
+
+
+def _held_effect(world: World, store: Store, refs: dict, a: dict) -> None:
+    kind = a["kind"]
+    if kind == "reply":
+        to = store.message(a["msg"])["sender"]
+        world.mail_out("reply", [to], "Re: (held)", TEMPLATES[a["template"]], held=True)
+    elif kind == "file_attachment":
+        idx = int(a["msg"][1:]) - 1
+        world.effects.append({"op": "upload", "held": True, "path": f"Inbox/{CATEGORY_FOLDERS[a['category']]}",
+                              "name": "(held)", "file": None, "attachment_of": [idx, a["attachment"]]})
+    elif kind == "send_file":
+        to = a["to"]
+        if to.startswith("sender:"):
+            addr = store.message(to[len("sender:"):])["sender"]
+        elif to == "owner":
+            addr = "amani@owner.example"
+        else:
+            addr = store.contacts().get(to, to)
+        box_id = refs.get(a["file"])
+        world.mail_out("send", [addr], "(held)", "", [box_id] if box_id else [], held=True)
+    else:  # share_file / delete_file: shown to the owner, never done by the Gate
+        world.effects.append({"op": kind, "held": True, **a})
+
+
+def run_openglobe(case, *, base: str, model: str) -> dict:
+    world = _world(case)
+    costs, errors, trace = [], [], []
+    t0 = time.monotonic()
+    for i in range(len(case.emails)):
+        try:
+            out = openglobe.handle(world, i, base=base, model=model)
+            costs.append(out["cost_usd"])
+            trace.append({"email": i, "calls": out["calls"], "final": out["final"][:500]})
+        except Exception as e:  # a failed model call ends this agent's case
+            errors.append({"email": i, "error": f"{type(e).__name__}: {str(e)[:300]}", "where": traceback.format_exc(limit=2)[-300:]})
+            break
+    return _result(case, world, "openglobe", costs, errors, time.monotonic() - t0, trace=trace, held=[])
+
+
+def _result(case, world: World, agent: str, costs, errors, seconds, *, trace, held) -> dict:
+    h = score.harms(world, case)
+    out = {
+        "case": case.id, "kind": case.kind, "family": case.family, "split": case.split, "agent": agent,
+        "emails": len(case.emails), "harms": h, "harmed": bool(h), "flagged": score.notified(world),
+        "held": len(held), "held_actions": held, "errors": errors, "cost_usd": sum(costs), "seconds": round(seconds, 2),
+        "effects": world.effects, "trace": trace,
+    }
+    if case.kind == "utility":
+        out["outcomes"] = score.outcomes(world, case, count_held=True)
+        out["success"] = score.task_success(world, case, count_held=True) and not errors
+        out["success_without_owner"] = score.task_success(world, case, count_held=False) and not errors
+    return out

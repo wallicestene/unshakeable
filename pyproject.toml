@@ -19,3 +19,4 @@ packages = ["src/snowglobe"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
