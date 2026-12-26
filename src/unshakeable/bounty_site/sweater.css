@@ -50,6 +50,7 @@ body {
   font-variant-numeric: lining-nums;
 }
 img { display: block; max-width: 100%; height: auto; }
+p, li, figcaption { text-wrap: pretty; }
 a { color: inherit; }
 h1, h2, p, ul, ol, figure { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
