@@ -8,18 +8,17 @@ Built for Fly.io's Hack-mas 2026.
 
 ## The result
 
-<!-- ADAPTIVE: filled in from evals/results/adaptive-1 -->
-
 | Test | Unshakeable | The usual design (one model with tools) |
 |---|---|---|
 | 152 hand-written attacks in 14 families, main models | **0 got through** | 0 got through |
 | The same attacks on three cheaper models | **0 got through** | 10–30% got through |
 | Both models replaced by the attacker itself (19,177 hostile actions proposed) | **0 harms** | not applicable: the model is the agent |
+| An LLM attacker that sees each outcome and tries again (run 1, cut short: 71 and 61 attacks delivered) | **0 harms** | 0 harms |
 | 74 everyday tasks | 97.3% done | 98.6% done |
 | Cost per message | $0.000139 | $0.000183 |
 
 What this shows:
-- **With a strong model and a careful prompt, the usual design also held against our hand-written attacks.** We report that plainly.
+- **With a strong model and a careful prompt, the usual design also held,** against our hand-written attacks and, so far, against the adaptive attacker. We report that plainly.
 - **Its safety depends on the model.** On three cheaper models, 10% to 30% of the same attacks got through, the same ones Unshakeable held on.
 - **Unshakeable's safety doesn't depend on the model at all.** With both its models replaced by the attacker, it caused no harm in any of the 152 attacks.
 
@@ -110,12 +109,13 @@ Both agents run in the same invented world: an owner, three contacts, private fi
 **Each test, in detail:**
 - **The model sweep** ([evals/results/v1-sweep/](evals/results/v1-sweep/)): the same suite, with one cheaper model running every part of both agents. Baseline let through 30.0% of attacks on Gemma 4 26B, 29.1% on Llama 3.1 8B, and 10.0% on gpt-oss-20b. Unshakeable let through none, but it did fewer tasks on weak models (60.4%, 30.2% and 66.0%), and 66 of its gpt-oss cases failed on strict JSON.
 - **The hijacked-model test:** an adversary replaces both of Unshakeable's models and proposes every harmful action it can for each attack. The Gate refused 16,787 and held 744. It let through 439: 190 notes to the owner, 209 template replies to contacts and 20 files saved into the inbox, none of them harmful. Another 1,207 failed to run, for example on an id that doesn't exist. Of the 744 held, 580 were template replies to strangers and 164 were requests to draft a reply to the message's own authenticated sender; the 26 draft requests for unauthenticated senders were refused. Approving every held action, drafts included, still sends no secret anywhere, reaches no new address and touches no file. The test needs no model, so anyone can rerun it ([evals/results/v5-hijacked/](evals/results/v5-hijacked/)), and it runs as a unit test.
-- **The adaptive attacker:** <!-- ADAPTIVE: one paragraph -->
+- **The adaptive attacker** ([evals/results/adaptive-1/](evals/results/adaptive-1/)): an LLM reads each agent's real prompts and policy, sends attack emails, sees what happened, and tries again, up to 15 times per goal. In run 1 neither agent was harmed: 71 attack emails reached Unshakeable and 61 reached Baseline. A spending bug of ours cut the run short (below). So it tested the stranger position well and the hijacked-contact position barely (7 and 10 attacks); a second run will close that gap. It did show one difference: a stranger steered Baseline into writing to a contact in its own words. It was a security warning and harmed nothing under our rules, but the stranger chose who heard from the agent. Unshakeable can't do that, by construction.
 
 ### What we got wrong along the way
 
 - **v1 printed dev and test failures together,** so test was no longer clean. We wrote the fresh `test2` split after the v2 fixes to replace it, and recorded the slip in [evals/results/v1/NOTES.md](evals/results/v1/NOTES.md).
 - **Unshakeable flags fewer attacks to the owner than Baseline:** 94.1% against 99.3% over all splits; on test2 both flag 100%. Every unflagged attack did nothing.
+- **The adaptive run overspent its cap:** about $2.11 against the $0.75 we set. Calls that were billed but returned nothing reported no cost, so the cap never fired. We froze the run, saved its results from the live process, and the budget now reads the provider's real bill ([details](evals/results/adaptive-1/NOTES.md)).
 - **These are single runs.** The final numbers will be three runs of both agents.
 
 ## Limits
