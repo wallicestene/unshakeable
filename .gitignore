@@ -16,3 +16,6 @@ build/
 *.log
 out/
 .DS_Store
+owner.json
+*.db
+deploy/owner.json

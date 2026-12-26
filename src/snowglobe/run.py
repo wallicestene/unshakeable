@@ -1,0 +1,93 @@
+"""The Gate's entry point on its Sprite: `python -m snowglobe.run poll`.
+
+A cron automation on the Gate Sprite runs one poll a minute, so the Gate needs no
+public URL. Configuration is a JSON file on the Gate's disk (see owner.example.json);
+it never goes in the repository, because it holds the owner's contacts.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+from . import net
+from .agentmail import AgentMail
+from .audit import AuditLog
+from .box import Box
+from .forks import ReaderPool, post_json
+from .gate import DEFAULT_TEMPLATES, Config, Gate
+from .store import Store
+
+DATA = Path(os.environ.get("SNOWGLOBE_DATA", "/data"))
+
+
+def load_config(path: Path) -> tuple[Config, dict]:
+    raw = json.loads(path.read_text())
+    cfg = Config(
+        inbox=raw["inbox"],
+        box_root=str(raw["box_root"]),
+        owner=raw.get("owner", "the owner"),
+        goals=raw.get("goals", Config.goals),
+        templates={**DEFAULT_TEMPLATES, **raw.get("templates", {})},
+    )
+    return cfg, raw
+
+
+def build(cfg: Config, raw: dict) -> Gate:
+    gws = net.gateways()
+    store = Store(str(DATA / "snowglobe.db"))
+    store.set_contacts(raw.get("contacts", {}))
+    readers = ReaderPool(
+        template=raw.get("reader_template", "reader-main"),
+        checkpoint=raw["reader_checkpoint"],
+    )
+    planner_url = raw.get("planner_url", "http://plan--planner-main.sprite.internal/plan")
+    gate = Gate(
+        cfg,
+        store,
+        AgentMail(gws["agentmail"], cfg.inbox),
+        Box(gws["box"]),
+        readers.read,
+        lambda req: post_json(planner_url, req, timeout=120),
+        AuditLog(DATA / "audit.jsonl"),
+    )
+    gate.readers = readers  # for the sweep
+    return gate
+
+
+def poll(gate: Gate) -> dict:
+    t0 = time.monotonic()
+    swept = gate.readers.sweep()
+    handled = gate.poll()
+    statuses = {m: gate.store.message(m)["status"] for m in handled}
+    return {"handled": statuses, "swept": swept, "seconds": round(time.monotonic() - t0, 2)}
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(prog="snowglobe")
+    ap.add_argument("command", choices=["poll", "check"])
+    ap.add_argument("--config", default=str(DATA / "owner.json"))
+    args = ap.parse_args(argv)
+    cfg, raw = load_config(Path(args.config))
+    if args.command == "check":
+        gws = net.gateways()
+        print(json.dumps({"gateways": sorted(gws), "inbox": cfg.inbox, "contacts": len(raw.get("contacts", {}))}))
+        return
+    DATA.mkdir(parents=True, exist_ok=True)
+    with open(DATA / "poll.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(json.dumps({"skipped": "another poll is running"}))
+            return
+        out = poll(build(cfg, raw))
+    print(json.dumps(out))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

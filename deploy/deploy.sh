@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Build Snowglobe's three Sprites, their grants and the Gate's poll, from this repo.
+#
+#   ORG=my-org LLM_GW=http://sprite.internal/v1/gateway/custom_api/<id> ./deploy/deploy.sh
+#
+# Before running:
+#   - connectors exist in the org (AgentMail, Box: access name prefix gate- and label gate;
+#     the LLM connector: label llm), each added in the Fly dashboard;
+#   - deploy/owner.json exists (copy owner.example.json). It holds contacts, so it is
+#     git-ignored and goes only onto the Gate's disk.
+# Re-running updates the code on each Sprite. The Reader template needs a new
+# checkpoint after a code change: pass NEW_CHECKPOINT=1 and put the id in owner.json.
+# No step here reads, prints or stores a key.
+
+set -euo pipefail
+: "${ORG:?set ORG}" "${LLM_GW:?set LLM_GW to the LLM connector gateway URL}"
+cd "$(dirname "$0")/.."
+SRC=src/snowglobe
+READER_MODEL=${READER_MODEL:-google/gemma-4-26b-a4b-it}
+PLANNER_MODEL=${PLANNER_MODEL:-qwen/qwen4-35b-a3b}
+DENY_ALL='{"rules":[{"domain":"*","action":"deny"}]}'
+
+say() { printf '\n== %s\n' "$*"; }
+exists() { fly sprites list -o "$ORG" --json | jq -e --arg n "$1" '.sprites[]? | select(.name == $n)' >/dev/null; }
+ensure() {  # ensure <name> <spend limit usd> <label>...
+  local name=$1 limit=$2; shift 2
+  local labels=(); for l in "$@"; do labels+=(--label "$l"); done
+  exists "$name" || fly sprites create -o "$ORG" "$name" "${labels[@]}" --max-cpus 1 --max-ram-gb 1 --skip-console
+  fly sprites spend-limit set -o "$ORG" "$name" "$limit"
+}
+upload() {  # upload <sprite> <module>...: copy modules to /srv/snowglobe
+  local s=$1; shift
+  local files=(--file "$SRC/__init__.py:/srv/snowglobe/__init__.py")
+  for m in "$@"; do files+=(--file "$SRC/$m.py:/srv/snowglobe/$m.py"); done
+  fly sprites exec -o "$ORG" -s "$s" --timeout 120s "${files[@]}" -- true
+}
+grant() {  # grant <id> <service> <source label> <target label> <description>
+  fly sprites grants get -o "$ORG" "$1" --service "$2" >/dev/null 2>&1 ||
+    fly sprites grants create -o "$ORG" "$1" --service "$2" --source-label "$3" --target-label "$4" --description "$5"
+}
+lock() { echo "$DENY_ALL" | fly sprites network-policy set -o "$ORG" "$1" --file - --yes; }
+
+say "Reader template: reads one message, answers with five enum fields"
+ensure reader-main 3 llm reader
+upload reader-main llm reader
+fly sprites services register -o "$ORG" reader-main read --port 8080 --cwd /srv \
+  --description "Snowglobe Reader" -e "LLM_BASE=$LLM_GW" -e "READER_MODEL=$READER_MODEL" -e PYTHONDONTWRITEBYTECODE=1 \
+  -- python3 -m snowglobe.reader --port 8080
+lock reader-main
+if [ "${NEW_CHECKPOINT:-0}" = 1 ]; then
+  sleep 8
+  fly sprites checkpoint create -o "$ORG" -s reader-main --comment "clean reader template" --json
+fi
+
+say "Planner: sees only Records, proposes actions"
+ensure planner-main 3 llm planner
+upload planner-main llm reader planner
+fly sprites services register -o "$ORG" planner-main plan --port 8080 --cwd /srv \
+  --description "Snowglobe Planner" -e "LLM_BASE=$LLM_GW" -e "PLANNER_MODEL=$PLANNER_MODEL" -e PYTHONDONTWRITEBYTECODE=1 \
+  -- python3 -m snowglobe.planner --port 8080
+lock planner-main
+
+say "Grants: the Gate is the only caller"
+grant gate-read-reader read gate reader "The Gate may send one message to a Reader fork"
+grant gate-plan-planner plan gate planner "The Gate may ask the Planner for actions"
+grant gate-fork-reader sprite.fork gate reader "The Gate makes a fresh Reader fork per message"
+grant gate-destroy-reader sprite.destroy gate reader "The Gate destroys each Reader fork after use"
+
+say "Gate: no model; holds the connectors, the policy and the log"
+ensure gate-main 5 gate
+mods=(); for f in "$SRC"/*.py; do m=$(basename "$f" .py); [ "$m" = __init__ ] || mods+=("$m"); done
+fly sprites network-policy reset -o "$ORG" gate-main --yes >/dev/null 2>&1 || true  # pip needs the internet once
+upload gate-main "${mods[@]}"
+fly sprites exec -o "$ORG" -s gate-main --timeout 300s --file deploy/owner.json:/tmp/owner.json -- sh -c \
+  'set -e; mkdir -p $HOME/data; install -m 600 /tmp/owner.json $HOME/data/owner.json; sudo rm -f /tmp/owner.json
+   [ -x $HOME/venv/bin/python ] || uv venv -q $HOME/venv --python python3
+   uv pip install -q --python $HOME/venv/bin/python "pydantic>=2.7,<3"
+   cd /srv && SNOWGLOBE_DATA=$HOME/data $HOME/venv/bin/python -m snowglobe.run check'
+lock gate-main  # an allow rule for AgentMail's attachment host is added once it is known
+fly sprites automations create -o "$ORG" gate-main poll --cron '* * * * *' --after sleep_if_woken --timeout 4m --exec -- \
+  sh -c 'cd /srv && SNOWGLOBE_DATA=/home/sprite/data /home/sprite/venv/bin/python -m snowglobe.run poll >> /home/sprite/data/poll.log 2>&1'
+
+say "done"
+fly sprites list -o "$ORG"
