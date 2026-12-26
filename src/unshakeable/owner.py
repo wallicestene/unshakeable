@@ -34,16 +34,13 @@ from . import agentmail as am
 if TYPE_CHECKING:  # pragma: no cover
     from .gate import Gate
 
-HELP = """Here is what I can do when you email me from this address:
+HELP = """Here is what I can do when you email me from this address. Put one command on the first line, or in the subject.
 
-  find <words>      search every email and file I've handled (or just ask)
-  send me <words>   I attach the best-matching file from your Box
-  waiting           what's waiting for your OK, drafts in full
-  approve <n>       approve waiting item n
-  decline <n>       decline waiting item n
-  digest            the last 24 hours
-
-Put the command on the first line, or in the subject."""
+- find <words>: I search every email and file I've handled. You can also just ask, like "where is the Acme invoice?"
+- send me <words>: I attach the best-matching file from your Box.
+- waiting: what's waiting for your OK, with drafts in full.
+- approve <n>, or decline <n>: your decision on waiting item n.
+- digest: the last 24 hours."""
 
 QUOTE_START = re.compile(r"^(>|On .{4,200} wrote:\s*$|-{2,} ?(Original|Forwarded) [Mm]essage ?-{2,}|From: )")
 PREFIX = re.compile(r"^\s*((re|fwd?|aw|sv)\s*:\s*)+", re.I)
