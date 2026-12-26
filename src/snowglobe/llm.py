@@ -41,12 +41,13 @@ def chat_json(
     max_tokens: int = 400,
     timeout: float = 60,
     retries: int = 2,
+    temperature: float = 0,
 ) -> Reply:
     """One chat completion whose answer must match `schema` (JSON Schema, strict mode)."""
     body = {
         "model": model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        "temperature": 0,
+        "temperature": temperature,
         "max_tokens": max_tokens,
         "response_format": {"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": schema}},
         # Route only to providers that honour response_format, and report the cost.
