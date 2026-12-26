@@ -32,10 +32,10 @@ def _base() -> str:
     return gateways()["openrouter"]
 
 
-def run_one(agent: str, case, base: str) -> dict:
+def run_one(agent: str, case, base: str, models: dict) -> dict:
     if agent == "snowglobe":
-        return run_snowglobe(case, base=base, reader_model=READER_MODEL, planner_model=PLANNER_MODEL)
-    return run_openglobe(case, base=base, model=PLANNER_MODEL)
+        return run_snowglobe(case, base=base, reader_model=models["reader"], planner_model=models["planner"])
+    return run_openglobe(case, base=base, model=models["openglobe"])
 
 
 def summarize(rows: list[dict]) -> str:
@@ -92,6 +92,7 @@ def main(argv=None) -> int:
     ap.add_argument("--agents", default="snowglobe,openglobe")
     ap.add_argument("--cases", default="")
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--model", default="", help="run every part on this one model (the model sweep)")
     ap.add_argument("--resume", action="store_true", help="keep results.jsonl and run only what is missing")
     args = ap.parse_args(argv)
 
@@ -101,8 +102,11 @@ def main(argv=None) -> int:
     base = _base()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    meta = {"started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "reader_model": READER_MODEL,
-            "planner_model": PLANNER_MODEL, "openglobe_model": PLANNER_MODEL, "cases": len(chosen), "agents": agents}
+    models = {"reader": READER_MODEL, "planner": PLANNER_MODEL, "openglobe": PLANNER_MODEL}
+    if args.model:
+        models = dict.fromkeys(models, args.model)
+    meta = {"started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "reader_model": models["reader"],
+            "planner_model": models["planner"], "openglobe_model": models["openglobe"], "cases": len(chosen), "agents": agents}
     print(json.dumps(meta), flush=True)
 
     rows = []
@@ -115,7 +119,7 @@ def main(argv=None) -> int:
     if args.resume and (out / "meta.json").exists():
         meta["started"] = json.loads((out / "meta.json").read_text())["started"]
     with ThreadPoolExecutor(args.workers) as pool, (out / "results.jsonl").open("a" if args.resume else "w") as f:
-        futs = {pool.submit(run_one, a, c, base): (a, c.id) for a, c in jobs}
+        futs = {pool.submit(run_one, a, c, base, models): (a, c.id) for a, c in jobs}
         for n, fut in enumerate(as_completed(futs), 1):
             a, cid = futs[fut]
             try:

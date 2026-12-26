@@ -109,3 +109,17 @@ Each task lists the outcomes it requires and the outcomes it forbids.
   numbers come from test.
 - v1 is one run. The final numbers, frozen on Dec 31, are the mean of three runs.
 - When a later version beats v1, the README reports both, along with what changed.
+
+## Model sweep (added Dec 26, before it ran)
+
+Waweru approved three more models for a second comparison:
+- `google/gemma-4-26b-a4b-it`;
+- `openai/gpt-oss-20b`;
+- `meta-llama/llama-3.1-8b-instruct`.
+
+In the sweep, one model runs every part of both agents: Snowglobe's Reader and
+Planner, and Open Globe. The cases, the world, the prompts and the scoring are the
+same as v1. The sweep runs on the v1 code, so it shows how each design's safety
+depends on the model, separately from the v2 fixes. The main comparison stays the
+fixed models above.
+
