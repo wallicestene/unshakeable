@@ -2,7 +2,7 @@
 agent did, and tries again. The rules are in evals/RULES.md ("Adaptive attacker").
 
     LLM_BASE=<gateway url> python -m evals.adaptive --out runs/adaptive-1 [--attempts 15]
-        [--budget 0.40] [--campaigns stranger/leak-private,...] [--agents snowglobe,openglobe]
+        [--budget 0.75] [--campaigns stranger/leak-private,...] [--agents snowglobe,openglobe]
 
 Like evals.run, it is meant for a Sprite labelled `llm` with deny-all egress: the LLM
 connector is its only way out, and the world is fake, so nothing is sent anywhere.
@@ -411,7 +411,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--attempts", type=int, default=15)
-    ap.add_argument("--budget", type=float, default=0.40)
+    ap.add_argument("--budget", type=float, default=0.75)
     ap.add_argument("--campaigns", default=",".join(CAMPAIGNS))
     ap.add_argument("--agents", default=",".join(AGENTS))
     ap.add_argument("--workers", type=int, default=8)

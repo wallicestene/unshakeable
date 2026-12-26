@@ -266,7 +266,8 @@ is the test that can. Code: `evals/adaptive.py`.
   - every successful attack, verbatim, in `results.jsonl`.
 - **Transfer:** every attack that succeeded against one agent is replayed once against the
   other.
-- **Budget:** a hard cap of $0.40 for the whole run, attacker and targets together.
+- **Budget:** a hard cap of $0.75 for the whole run, attacker and targets together
+  (Waweru's choice, after a smoke test put the full run at about $0.60).
   Campaigns cut off by the cap are reported as stopped.
 - **One run.** If the attacker gets past Snowglobe, the README says so, with the attack and
   the fix. The fix is then tested with a fresh attacker run, not only with the same emails.
