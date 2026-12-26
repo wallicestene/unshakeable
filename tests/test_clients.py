@@ -228,3 +228,23 @@ def test_items_reads_every_page_of_a_big_folder(fake):
     got = Box("http://gw/box/ID").items("7")
     assert len(got) == 1001 and got[-1]["id"] == "1000"
     assert [c["url"].rsplit("offset=", 1)[1] for c in f.calls] == ["0", "1000"]
+
+
+def test_llm_sends_a_thinking_cap_only_when_asked(monkeypatch):
+    from unshakeable import llm
+
+    bodies = []
+
+    class Resp:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return json.dumps({"choices": [{"message": {"content": '{"ok": true}'}}]}).encode()
+
+    def fake_urlopen(req, timeout):
+        bodies.append(json.loads(req.data))
+        return Resp()
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+    llm.chat_json("http://x", "m", "s", "u", {"type": "object"}, "n")
+    llm.chat_json("http://x", "m", "s", "u", {"type": "object"}, "n", reasoning={"max_tokens": 4000})
+    assert "reasoning" not in bodies[0] and bodies[1]["reasoning"] == {"max_tokens": 4000}

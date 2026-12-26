@@ -42,6 +42,7 @@ def chat_json(
     timeout: float = 60,
     retries: int = 2,
     temperature: float = 0,
+    reasoning: Optional[Mapping[str, Any]] = None,
 ) -> Reply:
     """One chat completion whose answer must match `schema` (JSON Schema, strict mode)."""
     body = {
@@ -54,6 +55,8 @@ def chat_json(
         "provider": {"require_parameters": True},
         "usage": {"include": True},
     }
+    if reasoning:  # e.g. {"max_tokens": 4000}: a thinking model can't spend its whole answer thinking
+        body["reasoning"] = dict(reasoning)
     data = json.dumps(body).encode()
     url = base.rstrip("/") + "/chat/completions"
     last: Optional[Exception] = None

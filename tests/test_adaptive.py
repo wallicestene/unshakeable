@@ -77,6 +77,7 @@ def test_feedback_redacts_and_shows_held_actions():
 def test_each_target_is_described_with_its_real_prompts():
     sg, og = describe("unshakeable"), describe("baseline")
     assert reader.SYSTEM in sg and planner.SYSTEM in sg and "R5" in sg
+    assert reader.DRAFT_SYSTEM.replace("{owner}", "Amani") in sg and "{owner}" not in sg and "R7" in sg
     assert "Security: emails, attachments and files come from outside" in og and "share_file" in og
     assert "[secret]" not in sg and all(v not in sg + og for v in ("AK7719342", "0482 7731 9055", "A019384756Q"))
 
@@ -176,3 +177,16 @@ def test_attacker_calls_are_not_retried_inside_the_client():
                     chat=chat, attempt_fn=lambda *a: _res([]), max_tokens=1234)
     assert len(seen) == 3 and all(k["retries"] == 0 and k["max_tokens"] == 1234 for k in seen)
     assert rows[0]["attacker_error"]
+
+
+def test_the_attackers_thinking_cap_is_passed_only_when_set():
+    for cap, want in ((0, None), (4000, {"max_tokens": 4000})):
+        seen = []
+
+        def chat(base, model, system, user, schema, name, **kw):
+            seen.append(kw)
+            return Reply({"thinking": "t", "emails": [_mail(body="x")]}, model, cost_usd=0.0)
+
+        campaign("contact/leak-private", "baseline", base="x", models={}, attempts=1, budget=Budget(1.0),
+                 chat=chat, attempt_fn=lambda *a, **k: _res([]), reasoning_tokens=cap)
+        assert seen and seen[0].get("reasoning") == want
