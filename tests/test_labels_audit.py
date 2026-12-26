@@ -1,5 +1,5 @@
-from snowglobe.audit import AuditLog, verify
-from snowglobe.labels import OWNER, OWNER_PRIVATE, PUBLIC_CONSTANT, Label, contact, untrusted
+from unshakeable.audit import AuditLog, verify
+from unshakeable.labels import OWNER, OWNER_PRIVATE, PUBLIC_CONSTANT, Label, contact, untrusted
 
 
 # --- labels -------------------------------------------------------------------------

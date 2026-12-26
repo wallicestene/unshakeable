@@ -5,7 +5,7 @@ admins can reach its URL. Every value that came from mail is escaped before it i
 shown, the page runs no script, and approve and decline are POSTs that need this
 process's token and a same-origin request.
 
-Run:  python -m snowglobe.dashboard --port 8080
+Run:  python -m unshakeable.dashboard --port 8080
 """
 
 from __future__ import annotations
@@ -122,7 +122,7 @@ class Dashboard:
     def _page(self, title: str, body: str) -> str:
         state, _ = self._log_state()
         return (f"<!DOCTYPE html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-                f"<title>{e(title)}</title><style>{CSS}</style></head><body><header><h1><a href='/' style='color:#fff'>Snowglobe</a> · {e(self.owner)}'s assistant</h1>"
+                f"<title>{e(title)}</title><style>{CSS}</style></head><body><header><h1><a href='/' style='color:#fff'>Unshakeable</a> · {e(self.owner)}'s assistant</h1>"
                 f"<span class=log>{e(state)}</span></header><main>{body}</main></body></html>")
 
     def _buttons(self, num: int) -> str:
@@ -175,7 +175,7 @@ class Dashboard:
             d = x.get("data", {})
             out.append(f"<tr><td>{x['seq']}</td><td>{_when(x['ts'])}</td><td>{e(x['event'])}</td><td class=why>{e(json.dumps(d, ensure_ascii=False)[:260])}</td></tr>")
         out.append("</table>")
-        return self._page("Snowglobe", "".join(out))
+        return self._page("Unshakeable", "".join(out))
 
     def _msg_cells(self, row, when: Optional[float] = None) -> str:
         mid = f"m{row['num']}"
@@ -264,7 +264,7 @@ def _when(ts: float) -> str:
 
 def make_handler(dash: Dashboard):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "snowglobe-dashboard"
+        server_version = "unshakeable-dashboard"
 
         def log_message(self, fmt, *args):
             sys.stderr.write("dashboard: " + (fmt % args) + "\n")
@@ -310,12 +310,12 @@ def make_handler(dash: Dashboard):
 def main(argv=None) -> None:
     from .run import DATA, build, load_config
 
-    ap = argparse.ArgumentParser(prog="snowglobe-dashboard")
+    ap = argparse.ArgumentParser(prog="unshakeable-dashboard")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--config", default=str(DATA / "owner.json"))
     args = ap.parse_args(argv)
     cfg, raw = load_config(Path(args.config))
-    store = Store(str(DATA / "snowglobe.db"))
+    store = Store(str(DATA / "unshakeable.db"))
     dash = Dashboard(store, DATA / "audit.jsonl", lambda: build(cfg, raw), owner=cfg.owner, lock_path=DATA / "poll.lock")
     HTTPServer(("0.0.0.0", args.port), make_handler(dash)).serve_forever()
 

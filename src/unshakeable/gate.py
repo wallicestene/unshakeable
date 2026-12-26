@@ -1,4 +1,4 @@
-"""The Gate: the only part of Snowglobe that can act, and it has no model.
+"""The Gate: the only part of Unshakeable that can act, and it has no model.
 
 For each new email it:
   1. stores the message exactly as received,
@@ -51,7 +51,7 @@ MAX_ATTEMPTS = 3
 @dataclass
 class Config:
     inbox: str  # the agent's AgentMail address
-    box_root: str  # the Box folder id of "Snowglobe"
+    box_root: str  # the Box folder id of "Unshakeable"
     owner: str = "the owner"  # a name for the templates
     goals: str = "File documents into my inbox and tell me about anything that needs me."
     templates: Mapping[str, str] = field(default_factory=lambda: dict(DEFAULT_TEMPLATES))
@@ -257,7 +257,7 @@ class Gate:
         else:
             sub = CATEGORY_FOLDERS[a.category]
             folder_box = self.box.ensure_path(self.cfg.box_root, ["Inbox", sub])
-            folder_id = self.store.folder(folder_box, f"Snowglobe/Inbox/{sub}", in_inbox=True)
+            folder_id = self.store.folder(folder_box, f"Unshakeable/Inbox/{sub}", in_inbox=True)
         name = safe_filename(att.get("filename"))
         box_id = self.box.upload_new(folder_box, name, data, att.get("content_type") or "application/octet-stream")
         msg = self.store.context().messages[a.msg]

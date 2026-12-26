@@ -148,7 +148,7 @@ class FakeBox:
 
     def folder_at(self, path: str, create: bool) -> Optional[str]:
         parts = [p for p in path.strip().strip("/").split("/") if p]
-        if parts and parts[0].lower() in ("snowglobe", "box", "root"):
+        if parts and parts[0].lower() in ("unshakeable", "box", "root"):
             parts = parts[1:]
         if create:
             return self.ensure_path(self.root, parts)
@@ -169,7 +169,7 @@ class FakeBox:
         self.files[fid_file] = {"name": name, "folder": fid, "data": data, "versions": 1, "seed": seed, "deleted": False}
         return fid_file
 
-    # The Gate's interface (snowglobe.box.Box)
+    # The Gate's interface (unshakeable.box.Box)
     def upload_new(self, folder: str, name: str, data: bytes, content_type: str = "") -> str:
         taken = {f["name"].lower() for f in self.files.values() if f["folder"] == folder and not f["deleted"]}
         base, dot, ext = name.rpartition(".")

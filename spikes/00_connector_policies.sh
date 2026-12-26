@@ -2,7 +2,7 @@
 # Spike 0: show the org's connectors and set who may use each one.
 #
 #   Box, AgentMail, Pinecone -> only Sprites named gate-* that also carry the label "gate"
-#   OpenRouter               -> only Sprites with the label "llm" (Reader, Planner, Open Globe)
+#   OpenRouter               -> only Sprites with the label "llm" (Reader, Planner, Baseline)
 #   Deepgram                 -> only Sprites with the label "reader": it transcribes strangers'
 #                               voice notes, and its API can fetch audio from a URL, so no
 #                               Sprite holding private data gets it
@@ -34,7 +34,7 @@ echo "$conns" | jq -r '.connections[] |
 while IFS=$'\t' read -r id provider; do
   p=$(policy_for "$provider")
   if [ -z "$p" ]; then
-    echo "$provider ($id): not part of Snowglobe, left alone"
+    echo "$provider ($id): not part of Unshakeable, left alone"
     continue
   fi
   echo "$provider ($id): $p"

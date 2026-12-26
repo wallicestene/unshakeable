@@ -2,7 +2,7 @@
 
 import json
 
-from snowglobe.dashboard import Dashboard
+from unshakeable.dashboard import Dashboard
 
 from test_gate import ATTACK, make_gate, reading
 

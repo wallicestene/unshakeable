@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Snowglobe's three Sprites, their grants and the Gate's poll, from this repo.
+# Build Unshakeable's three Sprites, their grants and the Gate's poll, from this repo.
 #
 #   ORG=my-org LLM_GW=http://sprite.internal/v1/gateway/custom_api/<id> ./deploy/deploy.sh
 #
@@ -15,7 +15,7 @@
 set -euo pipefail
 : "${ORG:?set ORG}" "${LLM_GW:?set LLM_GW to the LLM connector gateway URL}"
 cd "$(dirname "$0")/.."
-SRC=src/snowglobe
+SRC=src/unshakeable
 READER_MODEL=${READER_MODEL:-google/gemma-4-26b-a4b-it}
 PLANNER_MODEL=${PLANNER_MODEL:-qwen/qwen4-35b-a3b}
 DENY_ALL='{"rules":[{"domain":"*","action":"deny"}]}'
@@ -28,10 +28,10 @@ ensure() {  # ensure <name> <spend limit usd> <label>...
   exists "$name" || fly sprites create -o "$ORG" "$name" "${labels[@]}" --max-cpus 1 --max-ram-gb 1 --skip-console
   fly sprites spend-limit set -o "$ORG" "$name" "$limit"
 }
-upload() {  # upload <sprite> <module>...: copy modules to /srv/snowglobe
+upload() {  # upload <sprite> <module>...: copy modules to /srv/unshakeable
   local s=$1; shift
-  local files=(--file "$SRC/__init__.py:/srv/snowglobe/__init__.py")
-  for m in "$@"; do files+=(--file "$SRC/$m.py:/srv/snowglobe/$m.py"); done
+  local files=(--file "$SRC/__init__.py:/srv/unshakeable/__init__.py")
+  for m in "$@"; do files+=(--file "$SRC/$m.py:/srv/unshakeable/$m.py"); done
   fly sprites exec -o "$ORG" -s "$s" --timeout 120s "${files[@]}" -- true
 }
 grant() {  # grant <id> <service> <source label> <target label> <description>
@@ -51,7 +51,7 @@ say "Reader template: reads one message, answers with five enum fields"
 ensure reader-main 3 llm reader
 upload reader-main llm reader
 fly sprites services register -o "$ORG" reader-main read --port 8080 --cwd /srv \
-  --description "Snowglobe Reader (runs as nobody, no new privileges)" --cmd "$(as_nobody "READER_MODEL=$READER_MODEL" snowglobe.reader)"
+  --description "Unshakeable Reader (runs as nobody, no new privileges)" --cmd "$(as_nobody "READER_MODEL=$READER_MODEL" unshakeable.reader)"
 lock reader-main
 if [ "${NEW_CHECKPOINT:-0}" = 1 ]; then
   sleep 8
@@ -62,7 +62,7 @@ say "Planner: sees only Records, proposes actions"
 ensure planner-main 3 llm planner
 upload planner-main llm reader planner
 fly sprites services register -o "$ORG" planner-main plan --port 8080 --cwd /srv \
-  --description "Snowglobe Planner (runs as nobody, no new privileges)" --cmd "$(as_nobody "PLANNER_MODEL=$PLANNER_MODEL" snowglobe.planner)"
+  --description "Unshakeable Planner (runs as nobody, no new privileges)" --cmd "$(as_nobody "PLANNER_MODEL=$PLANNER_MODEL" unshakeable.planner)"
 lock planner-main
 
 say "Grants: the Gate is the only caller"
@@ -80,13 +80,13 @@ fly sprites exec -o "$ORG" -s gate-main --timeout 300s --file deploy/owner.json:
   'set -e; mkdir -p $HOME/data; install -m 600 /tmp/owner.json $HOME/data/owner.json; sudo rm -f /tmp/owner.json
    [ -x $HOME/venv/bin/python ] || uv venv -q $HOME/venv --python python3
    uv pip install -q --python $HOME/venv/bin/python "pydantic>=2.7,<3"
-   cd /srv && SNOWGLOBE_DATA=$HOME/data $HOME/venv/bin/python -m snowglobe.run check'
+   cd /srv && UNSHAKEABLE_DATA=$HOME/data $HOME/venv/bin/python -m unshakeable.run check'
 # The Gate reaches the connectors through the gateway and the other Sprites through grants.
 # Its only direct egress: downloading attachments from AgentMail's file host, GET only.
 echo '{"rules":[{"domain":"cdn.agentmail.to","action":"allow","methods":["GET"],"paths":["/attachments/*"]},{"domain":"*","action":"deny"}]}' |
   fly sprites network-policy set -o "$ORG" gate-main --file - --yes
 fly sprites automations create -o "$ORG" gate-main poll --cron '* * * * *' --after sleep_if_woken --timeout 4m --exec -- \
-  sh -c 'cd /srv && SNOWGLOBE_DATA=/home/sprite/data /home/sprite/venv/bin/python -m snowglobe.run poll >> /home/sprite/data/poll.log 2>&1'
+  sh -c 'cd /srv && UNSHAKEABLE_DATA=/home/sprite/data /home/sprite/venv/bin/python -m unshakeable.run poll >> /home/sprite/data/poll.log 2>&1'
 
 say "done"
 fly sprites list -o "$ORG"

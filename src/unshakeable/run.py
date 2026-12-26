@@ -1,4 +1,4 @@
-"""The Gate's entry point on its Sprite: `python -m snowglobe.run poll`.
+"""The Gate's entry point on its Sprite: `python -m unshakeable.run poll`.
 
 A cron automation on the Gate Sprite runs one poll a minute, so the Gate needs no
 public URL. Configuration is a JSON file on the Gate's disk (see owner.example.json);
@@ -23,7 +23,7 @@ from .forks import ReaderPool, post_json
 from .gate import DEFAULT_TEMPLATES, Config, Gate
 from .store import Store
 
-DATA = Path(os.environ.get("SNOWGLOBE_DATA", "/data"))
+DATA = Path(os.environ.get("UNSHAKEABLE_DATA", "/data"))
 
 
 def load_config(path: Path) -> tuple[Config, dict]:
@@ -40,7 +40,7 @@ def load_config(path: Path) -> tuple[Config, dict]:
 
 def build(cfg: Config, raw: dict) -> Gate:
     gws = net.gateways()
-    store = Store(str(DATA / "snowglobe.db"))
+    store = Store(str(DATA / "unshakeable.db"))
     store.set_contacts(raw.get("contacts", {}))
     readers = ReaderPool(
         template=raw.get("reader_template", "reader-main"),
@@ -69,7 +69,7 @@ def poll(gate: Gate) -> dict:
 
 
 def main(argv=None) -> None:
-    ap = argparse.ArgumentParser(prog="snowglobe")
+    ap = argparse.ArgumentParser(prog="unshakeable")
     ap.add_argument("command", choices=["poll", "check", "retry"])
     ap.add_argument("--config", default=str(DATA / "owner.json"))
     args = ap.parse_args(argv)

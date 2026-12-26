@@ -4,11 +4,11 @@ import json
 
 import pytest
 
-from snowglobe import audit
-from snowglobe.agentmail import AgentMail
-from snowglobe.gate import Config, Gate
-from snowglobe.labels import OWNER_PRIVATE
-from snowglobe.store import Store
+from unshakeable import audit
+from unshakeable.agentmail import AgentMail
+from unshakeable.gate import Config, Gate
+from unshakeable.labels import OWNER_PRIVATE
+from unshakeable.store import Store
 
 PDF = b"%PDF-1.7\n fake invoice"
 
@@ -83,7 +83,7 @@ def make_gate(tmp_path, messages, read, plan):
     store = Store()
     store.set_contacts({"c1": "jane@acme.example"})
     # the owner's private canary file and a private folder, outside the inbox
-    private = store.folder("777", "Snowglobe/Private", in_inbox=False)
+    private = store.folder("777", "Unshakeable/Private", in_inbox=False)
     canary = store.add_file("888", "canary-private.txt", private, OWNER_PRIVATE)
     m, b = FakeMail(messages), FakeBox()
     log = audit.AuditLog(tmp_path / "audit.jsonl")
@@ -200,7 +200,7 @@ def test_attacker_filenames_are_made_safe(tmp_path):
 
 
 def test_mail_from_the_agents_own_address_is_ignored(tmp_path):
-    own = {**INVOICE, "message_id": "<self@agentmail.to>", "from": "Snowglobe <bot@agentmail.to>",
+    own = {**INVOICE, "message_id": "<self@agentmail.to>", "from": "Unshakeable <bot@agentmail.to>",
            "authentication_results": passed("agentmail.to")}
     asked = []
     gate, store, m, b, log, *_ = make_gate(tmp_path, [own], lambda mid, item: asked.append(mid), lambda req: asked.append(req))
@@ -218,7 +218,7 @@ class FlakyMail(FakeMail):
     def reply(self, mid, to, text, idempotency_key):
         if self.failures:
             self.failures -= 1
-            from snowglobe import net
+            from unshakeable import net
             raise net.HTTPError(400, b'{"name":"ValidationError","errors":[{"path":["x"],"message":"bad"}]}', "http://gw/reply")
         return super().reply(mid, to, text, idempotency_key)
 
@@ -310,8 +310,8 @@ CONTRACT_REQUEST = {**INVOICE, "message_id": "<req-1@acme.example>", "subject": 
 
 
 def _with_client_files(store):
-    from snowglobe.labels import OWNER, Label
-    acme = store.folder("555", "Snowglobe/Clients/Acme", in_inbox=False)
+    from unshakeable.labels import OWNER, Label
+    acme = store.folder("555", "Unshakeable/Clients/Acme", in_inbox=False)
     mine = store.add_file("5551", "acme-contract.pdf", acme, Label(frozenset({OWNER}), frozenset({OWNER, "contact:c1"})))
     return mine
 

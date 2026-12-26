@@ -3,7 +3,7 @@
 Measured on Dec 26: the connector forwards reading, creating folders and uploading,
 including new versions of existing files. It refuses delete, share, collaborate,
 move, rename, copy and metadata. This client exposes no way to upload a new
-version: Snowglobe only ever adds new files.
+version: Unshakeable only ever adds new files.
 """
 
 from __future__ import annotations

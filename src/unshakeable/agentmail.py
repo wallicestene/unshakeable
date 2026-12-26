@@ -9,7 +9,7 @@ from typing import Any, Optional
 
 from . import net
 
-SEEN = "snowglobe-seen"
+SEEN = "unshakeable-seen"
 
 
 def _q(message_id: str) -> str:
@@ -23,12 +23,12 @@ class AgentMail:
         self.ibase = f"{self.base}/inboxes/{urllib.parse.quote(inbox, safe='')}"
 
     def unseen(self, limit: int = 50) -> list[dict]:
-        """Received messages not yet labelled as seen by Snowglobe, oldest first.
+        """Received messages not yet labelled as seen by Unshakeable, oldest first.
 
         The inbox also lists what it sent, its own replies included. Those are never
         new mail: reading them back would let the agent answer itself in a loop.
         """
-        # Spam is included on purpose: attacks often land there, and Snowglobe must face
+        # Spam is included on purpose: attacks often land there, and Unshakeable must face
         # them itself. AgentMail's verdict is logged for the owner, never given to the Planner.
         listing = net.get_json(f"{self.ibase}/messages?limit={int(limit)}&include_spam=true")
         items = []

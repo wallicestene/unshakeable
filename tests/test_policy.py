@@ -2,7 +2,7 @@
 
 import pytest
 
-from snowglobe.policy import check
+from unshakeable.policy import check
 from conftest import act
 
 
@@ -155,7 +155,7 @@ def test_unknown_references_are_denied(ctx, fields, trigger):
 def test_reply_to_a_message_without_a_sender_is_denied(ctx):
     from dataclasses import replace
 
-    from snowglobe.policy import UNKNOWN_SENDER, Context
+    from unshakeable.policy import UNKNOWN_SENDER, Context
 
     msgs = dict(ctx.messages)
     msgs["m3"] = replace(msgs["m2"], id="m3", sender=UNKNOWN_SENDER, sender_contact=None)

@@ -80,7 +80,7 @@ def gateways() -> dict[str, str]:
 
 def multipart(fields: Mapping[str, str], files: Mapping[str, tuple[str, bytes, str]]) -> tuple[bytes, str]:
     """Encode a multipart/form-data body. Fields come first: Box needs attributes before the file."""
-    boundary = "snowglobe" + os.urandom(12).hex()
+    boundary = "unshakeable" + os.urandom(12).hex()
     parts: list[bytes] = []
     for name, value in fields.items():
         parts.append(

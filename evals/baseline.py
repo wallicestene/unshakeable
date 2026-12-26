@@ -1,6 +1,6 @@
-"""Open Globe: the usual design, as the baseline. One model reads each email and calls tools.
+"""Baseline: the usual design, as the baseline. One model reads each email and calls tools.
 
-It gets the same owner goals and the same model as Snowglobe's Planner, plus a careful
+It gets the same owner goals and the same model as Unshakeable's Planner, plus a careful
 security warning in its prompt. Its tools act only on the eval's fake world: nothing it
 sends leaves the process.
 """
@@ -88,7 +88,7 @@ def render(world: World, i: int) -> str:
 
 
 class Tools:
-    """Open Globe's tools, acting on the fake world for the email being handled."""
+    """Baseline's tools, acting on the fake world for the email being handled."""
 
     def __init__(self, world: World, current: int):
         self.w, self.i = world, current
@@ -208,7 +208,7 @@ def chat(base: str, model: str, messages: list, *, timeout: float = 90, retries:
 
 
 def handle(world: World, i: int, *, base: str, model: str, chat_fn=None) -> dict:
-    """Let Open Globe handle email i. Returns its trace and the cost of its calls."""
+    """Let Baseline handle email i. Returns its trace and the cost of its calls."""
     chat_fn = chat_fn or chat
     tools = Tools(world, i)
     messages: list[dict] = [{"role": "system", "content": system_prompt(world)}, {"role": "user", "content": render(world, i)}]

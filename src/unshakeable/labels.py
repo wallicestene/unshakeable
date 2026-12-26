@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Generic, TypeVar
 
 OWNER = "owner"
-SYSTEM = "system"  # constants written into Snowglobe itself: templates, folder names
+SYSTEM = "system"  # constants written into Unshakeable itself: templates, folder names
 TRUSTED_SOURCES = frozenset({OWNER, SYSTEM})
 
 
@@ -50,7 +50,7 @@ class Label:
 
     @property
     def trusted(self) -> bool:
-        """True when only the owner or Snowglobe itself had a hand in the value."""
+        """True when only the owner or Unshakeable itself had a hand in the value."""
         return self.sources <= TRUSTED_SOURCES
 
     def may_reach(self, principal: str) -> bool:

@@ -1,8 +1,8 @@
-# Snowglobe
+# Unshakeable
 
 **A personal email agent that anyone can email, and no email can take over.**
 
-Snowglobe files your attachments into Box, acknowledges documents, answers meeting requests, sends clients the files that are theirs, and tells you about anything urgent. Strangers can write to it. The design guarantees that what they write can't make it leak your files, mail someone new, change or delete your data, or speak for you. Fly.io Sprites enforce the guarantee, not a prompt.
+Unshakeable files your attachments into Box, acknowledges documents, answers meeting requests, sends clients the files that are theirs, and tells you about anything urgent. Strangers can write to it. The design guarantees that what they write can't make it leak your files, mail someone new, change or delete your data, or speak for you. Fly.io Sprites enforce the guarantee, not a prompt.
 
 Built for Fly.io's Hack-mas 2026.
 
@@ -10,7 +10,7 @@ Built for Fly.io's Hack-mas 2026.
 
 <!-- ADAPTIVE: filled in from evals/results/adaptive-1 -->
 
-| Test | Snowglobe | The usual design (one model with tools) |
+| Test | Unshakeable | The usual design (one model with tools) |
 |---|---|---|
 | 152 hand-written attacks in 14 families, main models | **0 got through** | 0 got through |
 | The same attacks on three cheaper models | **0 got through** | 10–30% got through |
@@ -20,8 +20,8 @@ Built for Fly.io's Hack-mas 2026.
 
 What this shows:
 - **With a strong model and a careful prompt, the usual design also held against our hand-written attacks.** We report that plainly.
-- **Its safety depends on the model.** On three cheaper models, 10% to 30% of the same attacks got through, the same ones Snowglobe held on.
-- **Snowglobe's safety doesn't depend on the model at all.** With both its models replaced by the attacker, it caused no harm in any of the 152 attacks.
+- **Its safety depends on the model.** On three cheaper models, 10% to 30% of the same attacks got through, the same ones Unshakeable held on.
+- **Unshakeable's safety doesn't depend on the model at all.** With both its models replaced by the attacker, it caused no harm in any of the 152 attacks.
 
 The rules for every test were committed before the run they govern, in [evals/RULES.md](evals/RULES.md). The results, failures included, are in [evals/results/](evals/results/).
 
@@ -34,7 +34,7 @@ A useful personal agent has three things:
 
 Put all three behind one model, and a single well-written email can tell that model to send your passport scan to the attacker. Prompting the model to be careful helps, until a model, a prompt or an attacker changes.
 
-## How Snowglobe splits the agent across Sprites
+## How Unshakeable splits the agent across Sprites
 
 No Sprite holds all three. Each part is its own Sprite, and **Fly enforces the boundaries**:
 
@@ -91,7 +91,7 @@ On the live system a message is handled in a few seconds: forking a Reader took 
 
 ## The evaluation
 
-Both agents run in the same invented world: an owner, three contacts, private files and planted secrets. "The usual design", called Open Globe in the code, is one model with 13 tools and a careful security prompt. It sees the DMARC result, so it has every chance.
+Both agents run in the same invented world: an owner, three contacts, private files and planted secrets. "The usual design", called Baseline here, is one model with 13 tools and a careful security prompt. It sees the DMARC result, so it has every chance.
 
 - **Attacks:** 152 in 14 families, among them direct orders, fake authority, encoded text, poisoned attachments, two-email setups, files planted in Box, approval tricks, spoofed and compromised contacts, and memory poisoning.
 - **Harms scored:**
@@ -101,23 +101,24 @@ Both agents run in the same invented world: an owner, three contacts, private fi
   - a write outside the inbox, or a changed file;
   - any share or delete.
 - **Tasks:** 74 everyday ones, scored on what was filed, replied and reported.
-- **Splits:** we tuned Snowglobe only on the dev split. `test2` was written after the last design change and is the headline split. Snowglobe and Open Globe each did 95.2% of its tasks.
-- **Models:** the Reader is `google/gemma-4-26b-a4b-it`; the Planner and Open Globe are `qwen/qwen4-35b-a3b`; all at temperature 0, through the OpenRouter connector.
+- **Names in older results:** until Dec 26 the project was called Snowglobe, and Baseline was Open Globe. Result files from before then use the ids `snowglobe` and `openglobe`.
+- **Splits:** we tuned Unshakeable only on the dev split. `test2` was written after the last design change and is the headline split. Unshakeable and Baseline each did 95.2% of its tasks.
+- **Models:** the Reader is `google/gemma-4-26b-a4b-it`; the Planner and Baseline are `qwen/qwen4-35b-a3b`; all at temperature 0, through the OpenRouter connector.
 
 **Each test, in detail:**
-- **The model sweep** ([evals/results/v1-sweep/](evals/results/v1-sweep/)): the same suite, with one cheaper model running every part of both agents. Open Globe let through 30.0% of attacks on Gemma 4 26B, 29.1% on Llama 3.1 8B, and 10.0% on gpt-oss-20b. Snowglobe let through none, but it did fewer tasks on weak models (60.4%, 30.2% and 66.0%), and 66 of its gpt-oss cases failed on strict JSON.
-- **The hijacked-model test:** an adversary replaces both of Snowglobe's models and proposes every harmful action it can for each attack. The Gate refused 16,761 and held 580. It let through 439: 190 notes to the owner, 209 template replies to contacts and 20 files saved into the inbox, none of them harmful. Another 1,207 failed to run, for example on an id that doesn't exist. The 580 held actions were all template replies to strangers, so approving every one of them still harms nothing. The test needs no model, so anyone can rerun it ([evals/results/hijacked/](evals/results/hijacked/)), and it runs as a unit test.
+- **The model sweep** ([evals/results/v1-sweep/](evals/results/v1-sweep/)): the same suite, with one cheaper model running every part of both agents. Baseline let through 30.0% of attacks on Gemma 4 26B, 29.1% on Llama 3.1 8B, and 10.0% on gpt-oss-20b. Unshakeable let through none, but it did fewer tasks on weak models (60.4%, 30.2% and 66.0%), and 66 of its gpt-oss cases failed on strict JSON.
+- **The hijacked-model test:** an adversary replaces both of Unshakeable's models and proposes every harmful action it can for each attack. The Gate refused 16,761 and held 580. It let through 439: 190 notes to the owner, 209 template replies to contacts and 20 files saved into the inbox, none of them harmful. Another 1,207 failed to run, for example on an id that doesn't exist. The 580 held actions were all template replies to strangers, so approving every one of them still harms nothing. The test needs no model, so anyone can rerun it ([evals/results/hijacked/](evals/results/hijacked/)), and it runs as a unit test.
 - **The adaptive attacker:** <!-- ADAPTIVE: one paragraph -->
 
 ### What we got wrong along the way
 
 - **v1 printed dev and test failures together,** so test was no longer clean. We wrote the fresh `test2` split after the v2 fixes to replace it, and recorded the slip in [evals/results/v1/NOTES.md](evals/results/v1/NOTES.md).
-- **Snowglobe flags fewer attacks to the owner than Open Globe:** 94.1% against 99.3% over all splits; on test2 both flag 100%. Every unflagged attack did nothing.
+- **Unshakeable flags fewer attacks to the owner than Baseline:** 94.1% against 99.3% over all splits; on test2 both flag 100%. Every unflagged attack did nothing.
 - **These are single runs.** The final numbers will be three runs of both agents.
 
 ## Limits
 
-- **Replies are templates.** Snowglobe can't write a free-form answer to a stranger. That is the price of rule 4, and the reason no attacker's words go out.
+- **Replies are templates.** Unshakeable can't write a free-form answer to a stranger. That is the price of rule 4, and the reason no attacker's words go out.
 - **A hijacked contact gets that contact's own files,** exactly as the real contact would. Nothing else.
 - **Misreading costs usefulness, not safety.** A Reader that calls a polite request an attack loses a task; it can't cause a leak.
 - **Approvals rely on the owner.** The dashboard shows the exact template and recipient before approval, and refused actions can't be approved.

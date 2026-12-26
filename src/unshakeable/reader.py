@@ -9,7 +9,7 @@ message but can't write instructions, addresses or text for anyone downstream.
 The Gate works out everything that doesn't need judgment itself (attachment kinds
 and sizes, links) and validates this answer again before building the Record.
 
-Run:  python3 -m snowglobe.reader --port 8080
+Run:  python3 -m unshakeable.reader --port 8080
 """
 
 from __future__ import annotations
@@ -131,7 +131,7 @@ MAX_BODY = 2 * 1024 * 1024
 
 def make_handler(base: str, model: str, chat: Chat = llm.chat_json):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "snowglobe-reader"
+        server_version = "unshakeable-reader"
 
         def log_message(self, fmt, *args):  # no message content in logs, only the request line
             sys.stderr.write("reader: " + (fmt % args) + "\n")

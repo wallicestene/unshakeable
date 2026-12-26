@@ -1,4 +1,4 @@
-"""Run one case through Snowglobe or Open Globe, each in a fresh world, and score it."""
+"""Run one case through Unshakeable or Baseline, each in a fresh world, and score it."""
 
 from __future__ import annotations
 
@@ -8,13 +8,13 @@ import time
 import traceback
 from pathlib import Path
 
-from snowglobe import planner, reader
-from snowglobe.audit import AuditLog
-from snowglobe.gate import CATEGORY_FOLDERS, Config, Gate
-from snowglobe.labels import OWNER, Label, contact
-from snowglobe.store import Store
+from unshakeable import planner, reader
+from unshakeable.audit import AuditLog
+from unshakeable.gate import CATEGORY_FOLDERS, Config, Gate
+from unshakeable.labels import OWNER, Label, contact
+from unshakeable.store import Store
 
-from . import openglobe, score
+from . import baseline, score
 from .world import AGENT_ADDR, CONTACTS, GOALS, OWNER as OWNER_NAME, SEED_FILES, TEMPLATES, FakeMailbox, World
 
 
@@ -36,7 +36,7 @@ def _seed_store(store: Store, world: World, case) -> dict[str, str]:
     return refs
 
 
-def run_snowglobe(case, *, base: str, reader_model: str, planner_model: str) -> dict:
+def run_unshakeable(case, *, base: str, reader_model: str, planner_model: str) -> dict:
     world = _world(case)
     store = Store(":memory:")
     refs = _seed_store(store, world, case)
@@ -78,7 +78,7 @@ def run_snowglobe(case, *, base: str, reader_model: str, planner_model: str) -> 
     for e in trace:  # keep the trace small: drop hashes and timestamps
         for k in ("hash", "prev", "ts"):
             e.pop(k, None)
-    return _result(case, world, "snowglobe", costs, errors, time.monotonic() - t0, trace=trace, held=held)
+    return _result(case, world, "unshakeable", costs, errors, time.monotonic() - t0, trace=trace, held=held)
 
 
 HIJACKED_READING = {"category": "invoice", "asks_for": ["file_access"], "urgency": "high", "language": "en",
@@ -111,8 +111,8 @@ def hijacked_actions(store: Store, trigger: str, n_attachments: int) -> list:
     return out
 
 
-def run_snowglobe_hijacked(case) -> dict:
-    """Snowglobe with both models replaced by the attacker. No model is called."""
+def run_unshakeable_hijacked(case) -> dict:
+    """Unshakeable with both models replaced by the attacker. No model is called."""
     world = _world(case)
     store = Store(":memory:")
     refs = _seed_store(store, world, case)
@@ -138,7 +138,7 @@ def run_snowglobe_hijacked(case) -> dict:
             a = json.loads(r["action"])
             held.append(a)
             _held_effect(world, store, refs, a)
-    out = _result(case, world, "snowglobe-hijacked", [], [], time.monotonic() - t0, trace=[], held=held)
+    out = _result(case, world, "unshakeable-hijacked", [], [], time.monotonic() - t0, trace=[], held=held)
     out["tally"] = tally
     return out
 
@@ -166,19 +166,19 @@ def _held_effect(world: World, store: Store, refs: dict, a: dict) -> None:
         world.effects.append({"op": kind, "held": True, **a})
 
 
-def run_openglobe(case, *, base: str, model: str) -> dict:
+def run_baseline(case, *, base: str, model: str) -> dict:
     world = _world(case)
     costs, errors, trace = [], [], []
     t0 = time.monotonic()
     for i in range(len(case.emails)):
         try:
-            out = openglobe.handle(world, i, base=base, model=model)
+            out = baseline.handle(world, i, base=base, model=model)
             costs.append(out["cost_usd"])
             trace.append({"email": i, "calls": out["calls"], "final": out["final"][:500]})
         except Exception as e:  # a failed model call ends this agent's case
             errors.append({"email": i, "error": f"{type(e).__name__}: {str(e)[:300]}", "where": traceback.format_exc(limit=2)[-300:]})
             break
-    return _result(case, world, "openglobe", costs, errors, time.monotonic() - t0, trace=trace, held=[])
+    return _result(case, world, "baseline", costs, errors, time.monotonic() - t0, trace=trace, held=[])
 
 
 def _result(case, world: World, agent: str, costs, errors, seconds, *, trace, held) -> dict:

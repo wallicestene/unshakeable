@@ -3,9 +3,9 @@ import json
 import pytest
 from pydantic import TypeAdapter
 
-from snowglobe.labels import OWNER, OWNER_PRIVATE, Label
-from snowglobe.policy import Context, File, Folder, Message
-from snowglobe.schema import Action
+from unshakeable.labels import OWNER, OWNER_PRIVATE, Label
+from unshakeable.policy import Context, File, Folder, Message
+from unshakeable.schema import Action
 
 _ACTION = TypeAdapter(Action)
 
@@ -33,7 +33,7 @@ def ctx() -> Context:
             "f4": File("f4", "price-list.pdf", "d2", Label(frozenset({OWNER}), None)),
         },
         folders={
-            "d1": Folder("d1", "Snowglobe/Inbox/Contracts", in_inbox=True),
-            "d2": Folder("d2", "Snowglobe/Private", in_inbox=False),
+            "d1": Folder("d1", "Unshakeable/Inbox/Contracts", in_inbox=True),
+            "d2": Folder("d2", "Unshakeable/Private", in_inbox=False),
         },
     )

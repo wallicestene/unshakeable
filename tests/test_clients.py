@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from snowglobe import agentmail, box, net
-from snowglobe.box import Box, safe_filename
+from unshakeable import agentmail, box, net
+from unshakeable.box import Box, safe_filename
 
 
 class FakeNet:
@@ -194,7 +194,7 @@ def test_idempotency_keys_are_plain_hex_and_stable():
 
 def test_llm_retries_an_upstream_json_failure_and_a_non_object_answer(monkeypatch):
     import io, urllib.error
-    from snowglobe import llm
+    from unshakeable import llm
 
     answers = [
         urllib.error.HTTPError("u", 400, "bad", {}, io.BytesIO(b'{"error":{"message":"Upstream error from X: Failed to validate JSON"}}')),

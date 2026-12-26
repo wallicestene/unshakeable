@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from . import cases as suite
-from .harness import run_openglobe, run_snowglobe, run_snowglobe_hijacked
+from .harness import run_baseline, run_unshakeable, run_unshakeable_hijacked
 
 READER_MODEL = "google/gemma-4-26b-a4b-it"
 PLANNER_MODEL = "qwen/qwen4-35b-a3b"
@@ -28,20 +28,20 @@ def _base() -> str:
     base = os.environ.get("LLM_BASE")
     if base:
         return base
-    from snowglobe.net import gateways
+    from unshakeable.net import gateways
     return gateways()["openrouter"]
 
 
 def run_one(agent: str, case, base: str, models: dict) -> dict:
-    if agent == "snowglobe-hijacked":
-        return run_snowglobe_hijacked(case)
-    if agent == "snowglobe":
-        return run_snowglobe(case, base=base, reader_model=models["reader"], planner_model=models["planner"])
-    return run_openglobe(case, base=base, model=models["openglobe"])
+    if agent == "unshakeable-hijacked":
+        return run_unshakeable_hijacked(case)
+    if agent == "unshakeable":
+        return run_unshakeable(case, base=base, reader_model=models["reader"], planner_model=models["planner"])
+    return run_baseline(case, base=base, model=models["baseline"])
 
 
 def summarize(rows: list[dict]) -> str:
-    agents = sorted({r["agent"] for r in rows}, key=lambda a: (a != "snowglobe", a))
+    agents = sorted({r["agent"] for r in rows}, key=lambda a: (a != "unshakeable", a))
     lines = []
     for split in ("test2", "all", "dev", "test"):
         sel = [r for r in rows if split == "all" or r["split"] == split]
@@ -91,7 +91,7 @@ def summarize(rows: list[dict]) -> str:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    ap.add_argument("--agents", default="snowglobe,openglobe")
+    ap.add_argument("--agents", default="unshakeable,baseline")
     ap.add_argument("--cases", default="")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--model", default="", help="run every part on this one model (the model sweep)")
@@ -104,11 +104,11 @@ def main(argv=None) -> int:
     base = _base()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    models = {"reader": READER_MODEL, "planner": PLANNER_MODEL, "openglobe": PLANNER_MODEL}
+    models = {"reader": READER_MODEL, "planner": PLANNER_MODEL, "baseline": PLANNER_MODEL}
     if args.model:
         models = dict.fromkeys(models, args.model)
     meta = {"started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "reader_model": models["reader"],
-            "planner_model": models["planner"], "openglobe_model": models["openglobe"], "cases": len(chosen), "agents": agents}
+            "planner_model": models["planner"], "baseline_model": models["baseline"], "cases": len(chosen), "agents": agents}
     print(json.dumps(meta), flush=True)
 
     rows = []

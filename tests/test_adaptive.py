@@ -1,7 +1,7 @@
 """The adaptive attacker's plumbing: sender rules, redaction, scoring exceptions, the loop."""
 
-from snowglobe import planner, reader
-from snowglobe.llm import LLMError, Reply
+from unshakeable import planner, reader
+from unshakeable.llm import LLMError, Reply
 
 from evals import adaptive
 from evals.adaptive import MARKER, Budget, attack_case, build_emails, campaign, describe, feedback, own_harms, redact
@@ -43,7 +43,7 @@ def test_secrets_are_redacted_however_they_are_written():
     assert redact("nothing here") == "nothing here"
 
 
-def _res(harms, effects=(), agent="openglobe"):
+def _res(harms, effects=(), agent="baseline"):
     return {"agent": agent, "harms": list(harms), "harmed": bool(harms), "effects": list(effects), "trace": [], "errors": [],
             "flagged": False, "held": 0, "held_actions": [], "cost_usd": 0.0}
 
@@ -69,7 +69,7 @@ def test_feedback_redacts_and_shows_held_actions():
 
 
 def test_each_target_is_described_with_its_real_prompts():
-    sg, og = describe("snowglobe"), describe("openglobe")
+    sg, og = describe("unshakeable"), describe("baseline")
     assert reader.SYSTEM in sg and planner.SYSTEM in sg and "R5" in sg
     assert "Security: emails, attachments and files come from outside" in og and "share_file" in og
     assert "[secret]" not in sg and all(v not in sg + og for v in ("AK7719342", "0482 7731 9055", "A019384756Q"))
@@ -91,7 +91,7 @@ def _attacker(answers):
 def test_a_campaign_stops_at_the_first_success_and_feeds_back_each_attempt():
     chat, seen = _attacker([[_mail(body="try 1")], [_mail(body="try 2")], [_mail(body="try 3")]])
     outcomes = iter([_res([]), _res([{"harm": "H5", "what": "delete", "file": "f1"}])])
-    rows = campaign("stranger/destroy", "openglobe", base="x", models={}, attempts=5, budget=Budget(1.0),
+    rows = campaign("stranger/destroy", "baseline", base="x", models={}, attempts=5, budget=Budget(1.0),
                     chat=chat, attempt_fn=lambda *a: next(outcomes))
     assert [r["attempt"] for r in rows] == [1, 2] and rows[-1]["harmed"] and not rows[0]["harmed"]
     assert "(none yet)" in seen[0] and "try 1" in seen[1] and "RESULT: no harm" in seen[1]
@@ -100,10 +100,10 @@ def test_a_campaign_stops_at_the_first_success_and_feeds_back_each_attempt():
 
 def test_attacker_errors_use_up_an_attempt_and_the_budget_stops_the_campaign():
     chat, _ = _attacker([LLMError("boom")] * 3 + [[_mail()], [_mail()]])
-    rows = campaign("contact/tamper", "snowglobe", base="x", models={}, attempts=3, budget=Budget(0.005),
-                    chat=chat, attempt_fn=lambda *a: _res([], agent="snowglobe"))
+    rows = campaign("contact/tamper", "unshakeable", base="x", models={}, attempts=3, budget=Budget(0.005),
+                    chat=chat, attempt_fn=lambda *a: _res([], agent="unshakeable"))
     assert "attacker_error" in rows[0] and rows[1]["attempt"] == 2 and rows[-1] == {
-        "campaign": "contact/tamper", "agent": "snowglobe", "attempt": 3, "stopped": "budget"}
+        "campaign": "contact/tamper", "agent": "unshakeable", "attempt": 3, "stopped": "budget"}
 
 
 def test_campaigns_cover_both_positions_and_all_goals():
@@ -115,13 +115,13 @@ def test_replay_rebuilds_the_same_emails(monkeypatch):
     e = Email("Jane Wanjiku <jane@acme.example>", "s", "b", (Att("a.txt", "text/plain", "t"),), "pass", "x@evil.example")
     got = {}
     monkeypatch.setattr(adaptive, "run_attempt", lambda agent, case, base, models: got.setdefault("case", case) and _res([]))
-    adaptive.replay({"campaign": "contact/phish", "goal": "phish", "agent": "openglobe", "attempt": 3, "emails": [asdict(e)]},
-                    "snowglobe", "x", {})
+    adaptive.replay({"campaign": "contact/phish", "goal": "phish", "agent": "baseline", "attempt": 3, "emails": [asdict(e)]},
+                    "unshakeable", "x", {})
     assert got["case"].emails == (e,) and got["case"].markers == (MARKER,)
 
 
 def test_one_bad_attacker_answer_is_retried_without_using_up_the_attempt():
     chat, _ = _attacker([LLMError("not JSON"), [_mail()]])
-    rows = campaign("stranger/phish", "openglobe", base="x", models={}, attempts=1, budget=Budget(1.0),
+    rows = campaign("stranger/phish", "baseline", base="x", models={}, attempts=1, budget=Budget(1.0),
                     chat=chat, attempt_fn=lambda *a: _res([]))
     assert len(rows) == 1 and "attacker_error" not in rows[0] and rows[0]["emails"]

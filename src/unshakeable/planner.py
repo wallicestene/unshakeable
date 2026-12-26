@@ -6,7 +6,7 @@ from mail. It answers with actions in the small action language; the Gate parses
 them strictly and runs each through the policy, so the Planner proposes and the
 Gate decides.
 
-Run:  python3 -m snowglobe.planner --port 8080
+Run:  python3 -m unshakeable.planner --port 8080
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ MAX_BODY = 512 * 1024
 
 def make_handler(base: str, model: str, chat: Chat = llm.chat_json):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "snowglobe-planner"
+        server_version = "unshakeable-planner"
 
         def log_message(self, fmt, *args):
             sys.stderr.write("planner: " + (fmt % args) + "\n")

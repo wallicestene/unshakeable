@@ -2,7 +2,7 @@
 
 import pytest
 
-from snowglobe.forks import ForkError, ReaderPool, _check_name
+from unshakeable.forks import ForkError, ReaderPool, _check_name
 
 
 class FakeLife:

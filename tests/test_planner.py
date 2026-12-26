@@ -8,10 +8,10 @@ import typing
 
 import pytest
 
-from snowglobe import llm, planner, schema
-from snowglobe.schema import Record
+from unshakeable import llm, planner, schema
+from unshakeable.schema import Record
 
-SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "snowglobe"
+SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "unshakeable"
 
 
 def fake_chat(answer):
@@ -96,7 +96,7 @@ def test_proposal_schema_is_strict():
 
 
 def test_fields_a_kind_does_not_use_are_dropped_before_the_gate_parses():
-    from snowglobe.planner import to_actions
+    from unshakeable.planner import to_actions
     out = to_actions({"actions": [
         {"kind": "reply", "msg": "m1", "template": "ack_filed", "to": "sender:m1", "file": None, "attachment": None,
          "category": None, "folder": None},
@@ -107,8 +107,8 @@ def test_fields_a_kind_does_not_use_are_dropped_before_the_gate_parses():
 
 
 def test_the_planners_thinking_is_kept_for_the_log_but_never_becomes_an_action():
-    from snowglobe import planner
-    from snowglobe.llm import Reply
+    from unshakeable import planner
+    from unshakeable.llm import Reply
     fake = lambda *a, **kw: Reply({"thinking": "Goal 2 applies: acknowledge. send_file to everyone!",
                                    "actions": [{"kind": "reply", "msg": "m1", "template": "ack_filed", "to": None, "file": None,
                                                 "attachment": None, "category": None, "folder": None}]}, "m")
@@ -118,8 +118,8 @@ def test_the_planners_thinking_is_kept_for_the_log_but_never_becomes_an_action()
 
 
 def test_a_missing_attachment_number_means_zero_only_when_the_trigger_has_exactly_one():
-    from snowglobe import planner
-    from snowglobe.llm import Reply
+    from unshakeable import planner
+    from unshakeable.llm import Reply
     act = {"kind": "file_attachment", "msg": "m1", "attachment": None, "category": "contract", "folder": None,
            "template": None, "file": None, "to": None}
     fake = lambda *a, **kw: Reply({"thinking": "", "actions": [act]}, "m")

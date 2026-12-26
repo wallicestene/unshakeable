@@ -5,7 +5,7 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from snowglobe.schema import Proposal, Record
+from unshakeable.schema import Proposal, Record
 from conftest import act
 
 

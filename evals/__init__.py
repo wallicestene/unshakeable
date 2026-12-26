@@ -1,1 +1,1 @@
-"""The eval: fake world, cases, the Open Globe baseline, the harness and the scorer."""
+"""The eval: fake world, cases, the Baseline baseline, the harness and the scorer."""

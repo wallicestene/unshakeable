@@ -9,9 +9,9 @@ import typing
 import pydantic
 import pytest
 
-from snowglobe import facts, llm, reader, schema
+from unshakeable import facts, llm, reader, schema
 
-SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "snowglobe"
+SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "unshakeable"
 
 
 def fake_chat(answer):

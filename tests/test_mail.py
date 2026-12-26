@@ -2,8 +2,8 @@
 
 import pytest
 
-from snowglobe.labels import contact
-from snowglobe.mail import from_address, identify, to_message
+from unshakeable.labels import contact
+from unshakeable.mail import from_address, identify, to_message
 
 CONTACTS = {"c1": "jane@acme.example"}
 

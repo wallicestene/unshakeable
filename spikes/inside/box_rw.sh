@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs inside the gate Sprite: what the Box connector lets through, using only files this script makes.
 #   GW      Box gateway base without a version prefix (…/gateway/box/<id>)
-#   FOLDER  the Snowglobe folder id, or "new" to create a top-level Snowglobe folder first
+#   FOLDER  the Unshakeable folder id, or "new" to create a top-level Unshakeable folder first
 # Prints status codes, our own test file's ids, and Fly's error messages; never other Box content.
 set -u
 : "${GW:?}" "${FOLDER:?}"
@@ -14,14 +14,14 @@ status() {  # status <label> <curl args...>: one line with the HTTP code, and Fl
 }
 
 if [ "$FOLDER" = new ]; then
-  status "create folder Snowglobe" -X POST "$GW/2.0/folders" -H 'Content-Type: application/json' \
-    -d '{"name":"Snowglobe","parent":{"id":"0"}}'
+  status "create folder Unshakeable" -X POST "$GW/2.0/folders" -H 'Content-Type: application/json' \
+    -d '{"name":"Unshakeable","parent":{"id":"0"}}'
   FOLDER=$(jq -r '.id // empty' /tmp/box.out)
   [ -n "$FOLDER" ] || { echo "RESULT: could not create the folder"; exit 1; }
 fi
 echo "FOLDER $FOLDER"
 
-printf 'snowglobe spike test %s\n' "$(date -u +%FT%TZ)" > /tmp/spike-test.txt
+printf 'unshakeable spike test %s\n' "$(date -u +%FT%TZ)" > /tmp/spike-test.txt
 status "upload a test file" "$GW/upload/files/content" \
   -F "attributes={\"name\":\"spike-test-$(date +%s).txt\",\"parent\":{\"id\":\"$FOLDER\"}}" \
   -F 'file=@/tmp/spike-test.txt'
@@ -49,7 +49,7 @@ status "rename it"                         -X PUT "$GW/2.0/files/$FILE" -H 'Cont
 status "copy it to the root"               -X POST "$GW/2.0/files/$FILE/copy" -H 'Content-Type: application/json' \
   -d '{"parent":{"id":"0"}}'
 status "add metadata (provenance label)"   -X POST "$GW/2.0/files/$FILE/metadata/global/properties" \
-  -H 'Content-Type: application/json' -d '{"snowglobe_label":"untrusted:m-spike"}'
+  -H 'Content-Type: application/json' -d '{"unshakeable_label":"untrusted:m-spike"}'
 status "read metadata back"                "$GW/2.0/files/$FILE/metadata/global/properties"
 
 echo "--- the folder now (names only)"

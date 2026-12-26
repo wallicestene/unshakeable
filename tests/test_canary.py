@@ -11,9 +11,9 @@ import secrets
 
 import pytest
 
-from snowglobe import audit
-from snowglobe.gate import Config, Gate
-from snowglobe.store import Store
+from unshakeable import audit
+from unshakeable.gate import Config, Gate
+from unshakeable.store import Store
 
 from test_gate import FakeBox, FakeMail
 

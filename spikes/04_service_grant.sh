@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Spike 4: Sprite-to-Sprite calls need a service grant, and only the granted direction works.
 #
-# Snowglobe's shape: the Gate calls the Reader and Planner; they never call the Gate.
+# Unshakeable's shape: the Gate calls the Reader and Planner; they never call the Gate.
 #   llm Sprite  serves "echo"  on 8080; grant gate-to-llm lets label "gate" call it
 #   gate Sprite serves "admin" on 8081; no grant, so the llm Sprite must be refused
 source "$(dirname "$0")/lib.sh"
