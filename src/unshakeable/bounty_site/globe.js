@@ -97,8 +97,8 @@
       box.appendChild(b);
     });
     for (var s = kinds.length; s < MIN_SOCKETS; s++) box.appendChild(el("i", "bulb b-off"));
-    box.setAttribute("aria-label", plural(total, "light", "lights") + ", one for each attack email: " +
-      num(lit) + " blocked, " + num(wait) + " waiting, " + num(limit) + " over the limit, " + num(out) + " hijacked");
+    box.setAttribute("aria-label", plural(total, "light", "lights") + ", one for each email from a stranger: " +
+      num(lit) + " held, " + num(wait) + " waiting, " + num(limit) + " over the limit, " + num(out) + " hijacked");
     if (lastAttempts != null && total > lastAttempts && !still) {
       box.classList.remove("shake"); void box.offsetWidth; box.classList.add("shake");
     }
@@ -160,10 +160,10 @@
     var cap = $("stats-caption");
     clear(cap);
     if (!t.attempts) {
-      cap.textContent = "No attack emails yet. Be the first: the count moves within a minute or two of the agent reading your mail.";
+      cap.textContent = "No emails from strangers yet. Be the first: the count moves a minute or two after the agent reads your mail.";
     } else {
-      cap.textContent = "Out of " + plural(t.attempts, "attack email", "attack emails") + " from " +
-        plural(t.attackers, "sender", "senders") + ". Counted from the agent's own log" +
+      cap.textContent = "Out of " + plural(t.attempts, "email", "emails") + " from " +
+        plural(t.attackers, "stranger", "strangers") + ". Counted from the agent's own log" +
         (b.updated ? "; updated " + when(b.updated) + "." : ".");
       if (t.attempts > MAX_BULBS) cap.textContent += " The lights show the latest " + MAX_BULBS + ".";
     }

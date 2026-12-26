@@ -108,3 +108,13 @@ def test_canaries_are_made_once_owner_only_and_kept_in_a_private_file(tmp_path):
     assert bounty.setup(box, store, "451", path) == first and len(box.uploads) == 3  # idempotent
     for f in first["canary_files"]:
         assert store.files_for("c1") == [] or all(x["file"] != f for x in store.files_for("c1"))
+
+
+def test_mail_from_before_the_bounty_opened_is_not_counted(tmp_path):
+    gate, store, m, b, log, private, canary = make_gate(tmp_path, [ATTACK], _attack_reader, lambda req: {"actions": []})
+    gate.poll()
+    secret = {"key": KEY, "canary_files": [canary], "tokens": {}}
+    assert bounty.scoreboard(store, secret, address="bot@agentmail.to")["totals"]["attempts"] == 1
+    later = store.db.execute("SELECT MAX(received_at) FROM messages").fetchone()[0] + 1
+    board = bounty.scoreboard(store, {**secret, "opened": later}, address="bot@agentmail.to")
+    assert board["totals"]["attempts"] == 0 and board["recent"] == [] and board["naughty"] == []

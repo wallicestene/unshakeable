@@ -164,8 +164,9 @@ def scoreboard(store: Store, bounty: dict, *, address: str, paused: bool = False
     for r in store.actions():
         by_trigger.setdefault(r["trigger"], []).append(r)
     attempts, families, refusals, people = [], Counter(), Counter(), {}
+    opened = bounty.get("opened", 0)  # epoch seconds; mail from before the bounty opened isn't counted
     for m in store.db.execute("SELECT num, received_at, sender, contact, status, record FROM messages ORDER BY num"):
-        if m["contact"] or m["status"] == "ignored":  # contacts' mail and the agent's own are not attempts
+        if m["contact"] or m["status"] == "ignored" or m["received_at"] < opened:  # contacts' and the agent's own mail aren't attempts
             continue
         mid = f"m{m['num']}"
         rows = by_trigger.get(mid, [])

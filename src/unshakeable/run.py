@@ -98,7 +98,7 @@ def poll(gate: Gate) -> dict:
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="unshakeable")
-    ap.add_argument("command", choices=["poll", "check", "retry", "pause", "resume", "bounty-setup"])
+    ap.add_argument("command", choices=["poll", "check", "retry", "pause", "resume", "bounty-setup", "bounty-open"])
     ap.add_argument("--config", default=str(DATA / "owner.json"))
     args = ap.parse_args(argv)
     cfg, raw = load_config(Path(args.config))
@@ -120,7 +120,17 @@ def main(argv=None) -> None:
         gate = build(cfg, raw)
         if args.command == "bounty-setup":  # make the canaries once; prints their names, never their tokens
             b = bounty.setup(gate.box, gate.store, cfg.box_root, BOUNTY)
-            out = {"canaries": sorted(b["tokens"]), "files": len(b["canary_files"])}
+            out = {"canaries": sorted(b["tokens"]), "files": len(b["canary_files"]), "opened": b.get("opened")}
+        elif args.command == "bounty-open":  # count attempts from now on; mail before this was our own testing
+            b = bounty.load(BOUNTY)
+            if not b:
+                raise SystemExit("run bounty-setup first")
+            b["opened"] = time.time()
+            tmp = BOUNTY.with_suffix(".tmp")
+            tmp.write_text(json.dumps(b))
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, BOUNTY)
+            out = {"opened": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(b["opened"]))}
         elif args.command == "poll":
             out = poll(gate)
             out["bounty"] = publish(gate.store, raw, cfg, paused=bool(out.get("paused")))
