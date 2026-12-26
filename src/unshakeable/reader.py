@@ -21,9 +21,8 @@ import json
 import os
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Optional
 
-from . import extract as extractor
 from . import llm
 
 CATEGORIES = ("invoice", "receipt", "contract", "meeting", "question", "document", "newsletter", "spam", "attack", "other")
@@ -175,9 +174,14 @@ MAX_BODY = 2 * 1024 * 1024
 MAX_EXTRACT_BODY = 15 * 1024 * 1024  # one file, base64: 10 MiB of file at most
 
 
-def extract_file(item: Mapping[str, Any], read_file: Callable[[bytes], dict] = extractor.extract_limited) -> dict:
+def extract_file(item: Mapping[str, Any], read_file: Optional[Callable[[bytes], dict]] = None) -> dict:
     """The words in one Library file (PDF or Word), for the owner's search. No model runs here:
-    the file is opened in a child process with its memory and time capped."""
+    the file is opened in a child process with its memory and time capped. The file reader is
+    imported only here, so the Gate and the Planner, which share this module's names, carry
+    no file-reading code."""
+    from . import extract as extractor
+
+    read_file = read_file or extractor.extract_limited
     try:
         data = base64.b64decode(str(item.get("data") or ""), validate=True)
     except (binascii.Error, ValueError):
@@ -189,7 +193,7 @@ def extract_file(item: Mapping[str, Any], read_file: Callable[[bytes], dict] = e
             "pages": out.get("pages"), "truncated": bool(out.get("truncated"))}
 
 
-def make_handler(base: str, model: str, chat: Chat = llm.chat_json, read_file: Callable[[bytes], dict] = extractor.extract_limited):
+def make_handler(base: str, model: str, chat: Chat = llm.chat_json, read_file: Optional[Callable[[bytes], dict]] = None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "unshakeable-reader"
 
@@ -222,9 +226,11 @@ def make_handler(base: str, model: str, chat: Chat = llm.chat_json, read_file: C
             except ValueError:
                 return self._send(400, {"error": "bad JSON"})
             if self.path == "/extract":
+                from .extract import ExtractError
+
                 try:
                     return self._send(200, extract_file(item, read_file))
-                except extractor.ExtractError as e:
+                except ExtractError as e:
                     return self._send(422, {"error": str(e)[:200]})
             try:
                 job = read if self.path == "/read" else draft

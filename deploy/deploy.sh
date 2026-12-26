@@ -49,7 +49,17 @@ as_nobody() {  # as_nobody <MODEL_ENV=...> <module>
 
 say "Reader template: reads one message, answers with five enum fields"
 ensure reader-main 3 llm reader
-upload reader-main llm reader
+upload reader-main llm reader extract
+# pypdf, the one published library on the Reader side: it opens Library PDFs, in a child
+# process of a throwaway fork. Pinned and hash-checked, installed from the wheel (the Reader
+# has no internet).
+PYPDF=pypdf-7.4.2-py3-none-any.whl
+PYPDF_SHA256=50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7
+wheels=$(mktemp -d)
+uvx --quiet pip download "pypdf==7.4.2" --no-deps --only-binary=:all: -d "$wheels" >/dev/null
+echo "$PYPDF_SHA256  $wheels/$PYPDF" | shasum -a 256 -c - >/dev/null
+fly sprites exec -o "$ORG" -s reader-main --timeout 180s --file "$wheels/$PYPDF:/tmp/$PYPDF" -- \
+  sh -c "sudo $PY -m pip install --quiet --no-index --no-deps /tmp/$PYPDF && $PY -c 'import pypdf'"
 fly sprites services register -o "$ORG" reader-main read --port 8080 --cwd /srv \
   --description "Unshakeable Reader (runs as nobody, no new privileges)" --cmd "$(as_nobody "READER_MODEL=$READER_MODEL" unshakeable.reader)"
 lock reader-main

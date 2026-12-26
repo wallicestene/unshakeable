@@ -210,3 +210,10 @@ def test_compose_record_joins_reading_and_facts():
 def test_compose_record_refuses_readings_that_overreach(reading):
     with pytest.raises((ValueError, pydantic.ValidationError)):
         facts.compose_record("m5", reading, [], links=False)
+
+
+def test_the_gate_and_planner_side_never_load_the_file_reader():
+    import subprocess
+    code = "import sys; import unshakeable.planner, unshakeable.gate, unshakeable.run; print('unshakeable.extract' in sys.modules)"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=str(SRC.parent))
+    assert out.stdout.strip() == "False", out.stderr[-500:]
