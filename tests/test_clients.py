@@ -190,3 +190,31 @@ def test_idempotency_keys_are_plain_hex_and_stable():
     assert k == agentmail.AgentMail.idempotency_key("<010001a2@email.amazonses.com>", "ack_filed")
     assert k != agentmail.AgentMail.idempotency_key("<010001a2@email.amazonses.com>", "ack_received")
     assert len(k) == 40 and all(c in "0123456789abcdef" for c in k)
+
+
+def test_llm_retries_an_upstream_json_failure_and_a_non_object_answer(monkeypatch):
+    import io, urllib.error
+    from snowglobe import llm
+
+    answers = [
+        urllib.error.HTTPError("u", 400, "bad", {}, io.BytesIO(b'{"error":{"message":"Upstream error from X: Failed to validate JSON"}}')),
+        {"choices": [{"message": {"content": "[1, 2]"}}]},
+        {"choices": [{"message": {"content": '{"ok": true}'}}], "usage": {"cost": 0.001}},
+    ]
+
+    class Resp:
+        def __init__(self, data): self.data = data
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return json.dumps(self.data).encode()
+
+    def fake_urlopen(req, timeout):
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return Resp(a)
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    r = llm.chat_json("http://x", "m", "s", "u", {"type": "object"}, "n", retries=2)
+    assert r.data == {"ok": True} and answers == []

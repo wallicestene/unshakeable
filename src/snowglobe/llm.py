@@ -63,8 +63,12 @@ def chat_json(
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 out = json.loads(resp.read())
         except urllib.error.HTTPError as e:
-            last = LLMError(f"HTTP {e.code}: {e.read()[:300]!r}")
-            if e.code in (408, 429, 500, 502, 503, 504) and attempt < retries:
+            detail = e.read()[:300]
+            last = LLMError(f"HTTP {e.code}: {detail!r}")
+            # A provider that failed to produce valid JSON is worth another try: the next
+            # attempt may be routed elsewhere. Other 4xx errors are ours and won't improve.
+            upstream = e.code == 400 and (b"Upstream error" in detail or b"validate JSON" in detail)
+            if (e.code in (408, 429, 500, 502, 503, 504) or upstream) and attempt < retries:
                 time.sleep(1.5 * (attempt + 1))
                 continue
             raise last from None
@@ -84,7 +88,10 @@ def chat_json(
                 continue
             raise last from None
         if not isinstance(parsed, dict):
-            raise LLMError("answer is not a JSON object")
+            last = LLMError("answer is not a JSON object")
+            if attempt < retries:
+                continue
+            raise last
         usage = out.get("usage") or {}
         return Reply(
             data=parsed,
