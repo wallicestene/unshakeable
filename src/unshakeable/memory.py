@@ -23,6 +23,8 @@ NAMESPACE = "mail"
 MAX_TEXT = 20_000  # characters per document; Pinecone allows 100 KB per full-text field
 BATCH = 90  # Pinecone allows 96 documents per upsert when a field is embedded
 HIDDEN = ["attack", "spam"]  # left out of searches unless the owner asks for them
+# Library documents (the owner's own files in Box) live here too, with source "library";
+# see library.py.
 
 SCHEMA = {
     "title": {"type": "string", "full_text_search": {"language": "en", "stemming": True}},
@@ -33,7 +35,7 @@ SCHEMA = {
     },
 }
 
-RETURNED = ["title", "kind", "msg", "who", "sender", "category", "received", "filename", "folder", "box_file_id", "text"]
+RETURNED = ["title", "kind", "source", "msg", "who", "sender", "category", "received", "filename", "folder", "box_file_id", "text"]
 
 
 def _clean(text: Optional[str], limit: int = MAX_TEXT) -> str:

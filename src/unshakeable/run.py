@@ -17,7 +17,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import bounty, net, owner
+from . import bounty, library, net, owner
 from .agentmail import AgentMail
 from .audit import AuditLog
 from .box import Box
@@ -130,8 +130,9 @@ def remember_all(gate: Gate) -> dict:
             meta = {}
         gate._remember_file(f"f{f['num']}", f["box_id"], f["name"], f["folder"], m, raw, meta)
         files += 1
-    gate.audit.append("remembered_all", emails=n, files=files)
-    return {"emails": n, "files": files}
+    lib = library.sync(gate, force=True)
+    gate.audit.append("remembered_all", emails=n, files=files, library=lib.get("files", 0))
+    return {"emails": n, "files": files, "library": lib.get("files", 0)}
 
 
 def send_digest(gate: Gate) -> dict:
@@ -249,7 +250,7 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="unshakeable")
     ap.add_argument("command", choices=["poll", "check", "retry", "pause", "resume", "bounty-setup", "bounty-open",
                                         "memory-setup", "remember-all", "digest", "mirror", "hash-files",
-                                        "forget-copies", "sync-box"])
+                                        "forget-copies", "sync-box", "library-sync"])
     ap.add_argument("--config", default=str(DATA / "owner.json"))
     args = ap.parse_args(argv)
     cfg, raw = load_config(Path(args.config))
@@ -306,6 +307,8 @@ def main(argv=None) -> None:
             out = forget_copies(gate)
         elif args.command == "sync-box":
             out = sync_box(gate)
+        elif args.command == "library-sync":
+            out = library.sync(gate)
         else:
             out = {"retried": gate.retry_failed()}
     print(json.dumps(out))

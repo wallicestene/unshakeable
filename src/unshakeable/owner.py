@@ -37,8 +37,9 @@ if TYPE_CHECKING:  # pragma: no cover
 
 HELP = """Here is what I can do when you email me from this address. Put one command on the first line, or in the subject.
 
-- find <words>: I search every email and file I've handled. You can also just ask, like "where is the Acme invoice?"
-- send me <words>: I attach the best-matching file from your Box.
+- find <words>: I search every email and file I've handled, and your Library. You can also just ask, like "where is the Acme invoice?"
+- send me <words>: I attach the best-matching file from your Box, like "send me my CV".
+- library: what's in your Library. Put any file in the Unshakeable/Library folder in your Box and I can find it and send it to you.
 - waiting: what's waiting for your OK, with drafts in full.
 - approve <n>, or decline <n>: your decision on waiting item n.
 - digest: the last 24 hours."""
@@ -69,6 +70,8 @@ def parse(line: str) -> tuple[str, str]:
         return "waiting", ""
     if low in ("digest", "today", "summary", "status"):
         return "digest", ""
+    if low in ("library", "my library", "my files"):
+        return "library", ""
     m = re.fullmatch(r"(approve|decline)\s+#?(\d{1,9})\.?", low)
     if m:
         return m.group(1), m.group(2)
@@ -91,6 +94,8 @@ def _day(ts: Any) -> str:
 
 
 def _who(match: Mapping[str, Any]) -> str:
+    if match.get("source") == "library":
+        return "your Library"
     who, sender = match.get("who") or "", match.get("sender") or ""
     if who in ("stranger", "unknown"):
         return f"a stranger ({sender})" if sender else "a stranger"
@@ -108,6 +113,8 @@ def _snippet(match: Mapping[str, Any], n: int = 180) -> str:
     text = match.get("text") or ""
     if match.get("kind") == "file" and FILE_SAYS in text:
         body = text.split(FILE_SAYS, 1)[1]
+    elif match.get("source") == "library":
+        return ""  # a library file the agent didn't read: its name and folder say it all
     else:
         body = text.split("\n\n", 1)[-1]
     body = FOOTER.sub("", body)
@@ -139,7 +146,10 @@ def format_results(query: str, matches: list[dict]) -> str:
     lines = [f'Found {len(groups)} for "{query}":', ""]
     for i, (m, n) in enumerate(groups, 1):
         copies = f", {n} copies" if n > 1 else ""
-        if m.get("kind") == "file":
+        if m.get("source") == "library":
+            lines.append(f"{i}. {m.get('title')} (in your Library, changed {_day(m.get('received'))}{copies})")
+            lines.append(f"In {m.get('folder')}: https://app.box.com/file/{m.get('box_file_id')}")
+        elif m.get("kind") == "file":
             lines.append(f"{i}. {m.get('title')} (a file from {_who(m)}, {_day(m.get('received'))}{copies})")
             lines.append(f"In {m.get('folder')}: https://app.box.com/file/{m.get('box_file_id')}")
         else:
@@ -179,6 +189,21 @@ def _recipient(gate: "Gate", to: Any) -> str:
         row = gate.store.message(to.split(":", 1)[1])
         return (row["sender"] if row is not None else None) or "the sender"
     return gate.store.contacts().get(to) or to
+
+
+def library_list(gate: "Gate", limit: int = 30) -> str:
+    rows = gate.store.library()
+    if not rows:
+        return ("Your Library is empty. Put files in the Unshakeable/Library folder in your Box, and within "
+                "15 minutes I can find them and send them to you.")
+    lines = [f"Your Library has {len(rows)} {'file' if len(rows) == 1 else 'files'}:", ""]
+    for r in rows[:limit]:
+        where = r["path"].removeprefix("Unshakeable/Library").strip("/")
+        lines.append(f"- {r['name']}" + (f" (in {where})" if where else "") + f": https://app.box.com/file/{r['box_id']}")
+    if len(rows) > limit:
+        lines.append(f"…and {len(rows) - limit} more.")
+    lines += ["", 'Reply "send me <words>" for any of them.']
+    return "\n".join(lines)
 
 
 def describe_action(gate: "Gate", a: Mapping[str, Any], done: bool = False) -> str:
@@ -261,6 +286,11 @@ def digest(gate: "Gate", since: Optional[float] = None, now: Optional[float] = N
     if refused:
         lines += ["", "Blocked: " + ", ".join(f"{n} by {rule}" for rule, n in sorted(refused.items()))
                   + ". Nothing was sent, shared or deleted because an email asked."]
+    lib = gate.store.library()
+    if lib:
+        fresh = sum(1 for r in lib if r["indexed_at"] >= since)
+        lines += ["", f"Your Library: {len(lib)} {'file' if len(lib) == 1 else 'files'}"
+                  + (f", {fresh} new or changed." if fresh else ".")]
     lines += ["", f"Model spending today: ${gate.store.spend():.4f}."]
     return "\n".join(lines)
 
@@ -280,6 +310,8 @@ def handle(gate: "Gate", mid: str, raw: Mapping[str, Any]) -> dict:
         text = waiting(gate)
     elif verb == "digest":
         text = digest(gate)
+    elif verb == "library":
+        text = library_list(gate)
     elif verb in ("approve", "decline"):
         num = int(arg)
         row_a = gate.store.action(num)
@@ -317,8 +349,10 @@ def handle(gate: "Gate", mid: str, raw: Mapping[str, Any]) -> dict:
                 break
             if deleted:
                 refs = [str(m.get("_id", "")).split(":", 1)[-1] for m in deleted]
-                for ref in refs:
-                    if re.fullmatch(r"f\d+", ref):
+                for m, ref in zip(deleted, refs):
+                    if m.get("source") == "library":
+                        gate.store.library_drop([ref])
+                    elif re.fullmatch(r"f\d+", ref):
                         gate.store.drop_file(ref)
                 gate.memory.forget(m.get("_id") for m in deleted)
                 gate.audit.append("deleted_in_box", files=refs)

@@ -44,6 +44,10 @@ CREATE TABLE IF NOT EXISTS actions (
 CREATE TABLE IF NOT EXISTS drafts (
   action INTEGER PRIMARY KEY, text TEXT NOT NULL, flags TEXT NOT NULL, error TEXT, created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS library (
+  box_id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, sha1 TEXT, size INTEGER,
+  modified TEXT, indexed_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS spend (day TEXT PRIMARY KEY, usd REAL NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS notifications (
   num INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT, created_at REAL NOT NULL, seen INTEGER NOT NULL DEFAULT 0
@@ -161,6 +165,24 @@ class Store:
             "WHERE f.sha256 = ? AND f.folder = ? AND m.sender = ? AND m.authenticated = 1 ORDER BY f.num LIMIT 1",
             (sha256, folder, sender)).fetchone()
         return f"f{row['num']}" if row else None
+
+    # ---- the owner's library (never part of the policy's context) ----------------
+
+    def library(self) -> list[sqlite3.Row]:
+        return list(self.db.execute("SELECT * FROM library ORDER BY path, name"))
+
+    def library_put(self, files: list[dict]) -> None:
+        now = time.time()
+        for f in files:
+            self.db.execute(
+                "INSERT INTO library (box_id, name, path, sha1, size, modified, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(box_id) DO UPDATE SET name = excluded.name, path = excluded.path, sha1 = excluded.sha1, "
+                "size = excluded.size, modified = excluded.modified, indexed_at = excluded.indexed_at",
+                (str(f["id"]), f.get("name") or "", f["path"], f.get("sha1"), int(f.get("size") or 0), f.get("modified_at"), now))
+
+    def library_drop(self, box_ids) -> None:
+        for b in box_ids:
+            self.db.execute("DELETE FROM library WHERE box_id = ?", (str(b),))
 
     def drop_file(self, ref: str) -> None:
         self.db.execute("DELETE FROM files WHERE num = ?", (_num(ref, "f"),))

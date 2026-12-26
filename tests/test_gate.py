@@ -46,6 +46,9 @@ class FakeBox:
     def ensure_path(self, root, parts):
         return self.paths.setdefault("/".join([root, *parts]), str(1000 + len(self.paths)))
 
+    def items(self, folder, fields="id,name,type"):
+        return list(getattr(self, "listing", {}).get(folder, []))
+
     def upload_new(self, folder, name, data, ctype):
         return self.upload_named(folder, name, data, ctype)[0]
 

@@ -34,11 +34,11 @@ class Box:
     def __init__(self, gateway_base: str):
         self.base = gateway_base.rstrip("/")
 
-    def items(self, folder_id: str) -> list[dict]:
+    def items(self, folder_id: str, fields: str = "id,name,type") -> list[dict]:
         """Everything in a folder, every page of it."""
         out: list[dict] = []
         while True:
-            page = net.get_json(f"{self.base}/2.0/folders/{folder_id}/items?fields=id,name,type&limit=1000&offset={len(out)}")
+            page = net.get_json(f"{self.base}/2.0/folders/{folder_id}/items?fields={fields}&limit=1000&offset={len(out)}")
             entries = page.get("entries", [])
             out += entries
             if not entries or len(out) >= int(page.get("total_count", len(out))):

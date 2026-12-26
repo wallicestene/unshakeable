@@ -286,7 +286,7 @@ def test_remember_all_rebuilds_memory_from_the_gates_records(tmp_path):
                                      mail_cls=MailWithText, downloads=downloads)
     gate.poll()
     gate.memory = FakeMemory()  # an empty index, as after a fresh start
-    assert runmod.remember_all(gate) == {"emails": 1, "files": 1}  # the owner's own command stays out
+    assert runmod.remember_all(gate) == {"emails": 1, "files": 1, "library": 0}  # the owner's own command stays out
     assert [d["_id"] for d in gate.memory.docs] == ["email:m1", "file:f1"]
     assert "KES 5,000" in gate.memory.docs[1]["text"]
 
@@ -546,3 +546,154 @@ def test_send_me_says_so_when_everything_that_matched_was_deleted(tmp_path):
     r = m.replies[-1]
     assert r["attachments"] is None
     assert r["text"] == 'No file in your Box matches "the invoice" any more: what matched was deleted there.'
+
+
+# ---- the owner's Library ------------------------------------------------------------------
+
+def _library(b, files, sub=None):
+    """Lay out a Library in the fake Box: files at the top, and optionally one subfolder."""
+    root = b.ensure_path("451", ["Library"])
+    entries = [{"type": "file", **f} for f in files]
+    b.listing = {root: entries}
+    if sub:
+        name, sub_files = sub
+        entries.append({"type": "folder", "id": "sub9", "name": name})
+        b.listing["sub9"] = [{"type": "file", **f} for f in sub_files]
+    return root
+
+
+def _cv(**kw):
+    return {"id": "1", "name": "CV.pdf", "sha1": "a1", "size": 50_000, "modified_at": "2026-12-20T09:00:00Z", **kw}
+
+
+def _notes(**kw):
+    return {"id": "2", "name": "notes.txt", "sha1": "b1", "size": 31, "modified_at": "2026-12-21T09:00:00Z", **kw}
+
+
+LEASE = {"id": "3", "name": "lease-agreement-2026.pdf", "sha1": "c1", "size": 90_000, "modified_at": "2026-12-22T09:00:00Z"}
+
+
+def _reading_box(b, texts):
+    read = []
+
+    def download(file_id, cap):
+        read.append(file_id)
+        return texts[file_id]
+    b.download = download
+    return read
+
+
+def test_the_library_is_indexed_by_name_folder_and_plain_text(tmp_path):
+    from unshakeable import library
+    mem = FakeMemory()
+    gate, store, m, b, *_ = make(tmp_path, [], memory=mem)
+    _library(b, [_cv(), _notes()], sub=("Contracts", [LEASE]))
+    read = _reading_box(b, {"2": b"Passport number is in the safe."})
+    assert library.sync(gate) == {"files": 3, "new": 3, "updated": 0, "removed": 0}
+    docs = {d["_id"]: d for d in mem.docs}
+    assert set(docs) == {"lib:1", "lib:2", "lib:3"}
+    assert read == ["2"]  # only the plain-text file is read; the Gate never opens a PDF
+    assert docs["lib:3"]["folder"] == "Unshakeable/Library/Contracts" and "lease agreement 2026" in docs["lib:3"]["text"]
+    assert "The file says:\nPassport number is in the safe." in docs["lib:2"]["text"]
+    assert "The file says" not in docs["lib:1"]["text"]
+    assert all(d["source"] == "library" and d["kind"] == "file" for d in docs.values())
+    assert [r["name"] for r in store.library()] == ["CV.pdf", "notes.txt", "lease-agreement-2026.pdf"]
+
+
+def test_library_sync_skips_unchanged_reindexes_changed_and_forgets_removed(tmp_path):
+    from unshakeable import library
+    mem = FakeMemory()
+    gate, store, m, b, *_ = make(tmp_path, [], memory=mem)
+    _library(b, [_cv(), _notes()])
+    _reading_box(b, {"2": b"x"})
+    library.sync(gate)
+    mem.docs = []
+    _library(b, [_cv(sha1="a2")])  # the CV changed; notes.txt was deleted
+    assert library.sync(gate) == {"files": 1, "new": 0, "updated": 1, "removed": 1}
+    assert [d["_id"] for d in mem.docs] == ["lib:1"] and mem.forgotten == ["lib:2"]
+    assert [r["box_id"] for r in store.library()] == ["1"]
+    assert library.sync(gate) == {"files": 1, "new": 0, "updated": 0, "removed": 0}
+
+
+def test_a_big_text_file_is_named_but_not_read(tmp_path):
+    from unshakeable import library
+    mem = FakeMemory()
+    gate, store, m, b, *_ = make(tmp_path, [], memory=mem)
+    _library(b, [_notes(size=library.MAX_TEXT_BYTES + 1)])
+    read = _reading_box(b, {})
+    library.sync(gate)
+    assert read == [] and "The file says" not in mem.docs[0]["text"]
+
+
+def test_a_memory_failure_leaves_the_library_to_be_indexed_next_time(tmp_path):
+    from unshakeable import library
+    gate, store, m, b, *_ = make(tmp_path, [], memory=FakeMemory(fail=True))
+    _library(b, [_cv()])
+    with pytest.raises(RuntimeError):
+        library.sync(gate)
+    assert store.library() == []
+    gate.memory = FakeMemory()
+    assert library.sync(gate)["new"] == 1
+
+
+def test_library_files_never_reach_the_policy_or_the_planner(tmp_path):
+    from unshakeable import library
+    seen = []
+
+    def plan(req):
+        seen.append(req)
+        return {"actions": []}
+    gate, store, m, b, *_ = make(tmp_path, [{**INVOICE, "attachments": []}], memory=FakeMemory(), plan=plan)
+    _library(b, [_cv(), _notes()])
+    _reading_box(b, {"2": b"x"})
+    library.sync(gate)
+    gate.poll()
+    assert store.context().files == {} and store.files_for("c1") == []
+    assert seen and seen[0]["files"] == []
+    assert "CV.pdf" not in json.dumps(seen)
+
+
+def _lib_match(box_id="1", name="CV.pdf"):
+    from unshakeable import library
+    f = {"id": box_id, "name": name, "path": "Unshakeable/Library", "modified_at": "2026-12-20T09:00:00Z"}
+    return {**library.document(f), "_id": library.doc_id(box_id)}
+
+
+def test_the_owner_gets_a_library_file_by_email(tmp_path):
+    mem = FakeMemory([_lib_match()])
+    gate, store, m, b, *_ = make(tmp_path, [from_owner("send me my CV")], memory=mem)
+    gate.poll()
+    r = m.replies[-1]
+    assert r["to"] == OWNER and r["attachments"][0]["filename"] == "CV.pdf"
+    assert r["text"].startswith("Here is CV.pdf, from Unshakeable/Library.")
+    gate.mail.messages["<own-f@owner.example>"] = from_owner("find cv", mid="<own-f@owner.example>")
+    gate.poll()
+    text = m.replies[-1]["text"]
+    assert "1. CV.pdf (in your Library, changed 20 Dec 2026)" in text and "https://app.box.com/file/1" in text
+    assert "Changed 20 Dec" not in text  # no snippet of the index's own header
+
+
+def test_the_library_command_lists_the_owners_files(tmp_path):
+    from unshakeable import library
+    gate, store, m, b, *_ = make(tmp_path, [from_owner("library")], memory=FakeMemory())
+    gate.poll()
+    assert m.replies[-1]["text"].startswith("Your Library is empty.")
+    _library(b, [_cv()], sub=("Contracts", [LEASE]))
+    library.sync(gate)
+    gate.mail.messages["<own-l@owner.example>"] = from_owner("library", mid="<own-l@owner.example>")
+    gate.poll()
+    text = m.replies[-1]["text"]
+    assert text.startswith("Your Library has 2 files:")
+    assert "- CV.pdf: https://app.box.com/file/1" in text
+    assert "- lease-agreement-2026.pdf (in Contracts): https://app.box.com/file/3" in text
+
+
+def test_send_me_forgets_a_library_file_deleted_in_box(tmp_path):
+    from unshakeable import library
+    mem = FakeMemory([_lib_match("701", "CV.pdf")])
+    gate, store, m, b, *_ = make(tmp_path, [from_owner("send me my CV")], memory=mem)
+    store.library_put([{"id": "701", "name": "CV.pdf", "path": "Unshakeable/Library"}])
+    gate.box = GoneBox(b, gone_files={"701"})
+    gate.poll()
+    assert store.library() == [] and mem.forgotten == ["lib:701"]
+    assert "deleted there" in m.replies[-1]["text"]
