@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import urllib.parse
 from typing import Any, Optional
@@ -27,7 +28,9 @@ class AgentMail:
         The inbox also lists what it sent, its own replies included. Those are never
         new mail: reading them back would let the agent answer itself in a loop.
         """
-        listing = net.get_json(f"{self.ibase}/messages?limit={int(limit)}")
+        # Spam is included on purpose: attacks often land there, and Snowglobe must face
+        # them itself. AgentMail's verdict is logged for the owner, never given to the Planner.
+        listing = net.get_json(f"{self.ibase}/messages?limit={int(limit)}&include_spam=true")
         items = []
         for m in listing.get("messages", []):
             labels = m.get("labels") or []
@@ -44,6 +47,11 @@ class AgentMail:
 
     def mark_seen(self, message_id: str) -> None:
         net.request("PATCH", f"{self.ibase}/messages/{_q(message_id)}", json_body={"add_labels": [SEEN]})
+
+    @staticmethod
+    def idempotency_key(*parts: str) -> str:
+        """A plain hex key: the same reply to the same message always gets the same key."""
+        return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:40]
 
     def reply(self, message_id: str, to: str, text: str, idempotency_key: str) -> dict:
         """Reply in the thread, addressed explicitly to `to`.

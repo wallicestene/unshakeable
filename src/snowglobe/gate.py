@@ -102,6 +102,7 @@ class Gate:
         self.audit.append(
             "received", msg=mid, sender=sender.address, authenticated=sender.authenticated,
             contact=sender.contact, why=sender.reason, attachments=len(raw.get("attachments") or []),
+            provider=_provider_flags(raw),  # AgentMail's own spam and Agent Armor verdicts, for the owner only
         )
         try:
             self._handle(mid, raw, sender)
@@ -175,6 +176,17 @@ class Gate:
         self.audit.append("done", trigger=trigger, action=a, result=result)
         return "done"
 
+    def retry_failed(self) -> list[str]:
+        """Run failed actions again. Each is checked against the policy again first."""
+        out = []
+        for row in self.store.actions():
+            if row["status"] != "failed":
+                continue
+            self.store.finish_action(row["num"], "retried", json.loads(row["result"] or "null"))
+            self.audit.append("retry", trigger=row["trigger"], action=json.loads(row["action"]), was=row["num"])
+            out.append(self.decide(json.loads(row["action"]), trigger=row["trigger"]))
+        return out
+
     # ---- execution (only ever after an allow) -----------------------------------------
 
     def execute(self, action) -> dict:
@@ -215,12 +227,27 @@ class Gate:
         if not to or to == policy.UNKNOWN_SENDER:  # the policy denies this already; belt and braces
             raise ValueError("no sender address")
         text = self.cfg.templates[a.template].format(owner=self.cfg.owner)
-        sent = self.mail.reply(row["agentmail_id"], to, text, idempotency_key=f"{row['agentmail_id']}:{a.template}")
+        key = am.AgentMail.idempotency_key(row["agentmail_id"], a.template)
+        sent = self.mail.reply(row["agentmail_id"], to, text, idempotency_key=key)
         return {"template": a.template, "sent": bool(sent)}
 
 
 def _short(e: Exception) -> str:
+    body = getattr(e, "body", None)
+    if isinstance(body, (bytes, bytearray)):  # an API error: keep its explanation, not the URL
+        try:
+            info = json.loads(body)
+            detail = {k: info[k] for k in ("name", "code", "message", "errors") if k in info}
+            return f"HTTP {getattr(e, 'status', '?')}: {json.dumps(detail)[:600]}"
+        except ValueError:
+            return f"HTTP {getattr(e, 'status', '?')}: {body[:300]!r}"
     return f"{type(e).__name__}: {str(e)[:240]}"
+
+
+def _provider_flags(raw: Mapping[str, Any]) -> dict:
+    labels = raw.get("labels") or []
+    armor = raw.get("agent_armor") or {}
+    return {"spam": "spam" in labels, "agent_armor": armor.get("verdict") or armor.get("status")}
 
 
 def _where(e: Exception) -> str:

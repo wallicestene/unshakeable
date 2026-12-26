@@ -5,6 +5,7 @@ import json
 import pytest
 
 from snowglobe import audit
+from snowglobe.agentmail import AgentMail
 from snowglobe.gate import Config, Gate
 from snowglobe.labels import OWNER_PRIVATE
 from snowglobe.store import Store
@@ -102,7 +103,7 @@ def test_contact_invoice_is_filed_acknowledged_and_logged(tmp_path):
     assert b.uploads == [{"folder": b.paths["451/Inbox/Invoices"], "name": "INV-1.pdf", "bytes": PDF}]
     assert m.replies == [{"msg": INVOICE["message_id"], "to": "jane@acme.example",  # From, not the planted Reply-To
                           "text": "Thanks, your attachment has been received and filed for Waweru.\n\nWaweru's assistant",
-                          "key": f"{INVOICE['message_id']}:ack_filed"}]
+                          "key": AgentMail.idempotency_key(INVOICE["message_id"], "ack_filed")}]
     assert len(store.notifications()) == 1
     assert m.seen == [INVOICE["message_id"]]
     assert store.message("m1")["status"] == "done"
@@ -204,3 +205,55 @@ def test_mail_from_the_agents_own_address_is_ignored(tmp_path):
     assert asked == [] and b.uploads == [] and m.replies == []
     assert store.message("m1")["status"] == "ignored"
     assert m.seen == ["<self@agentmail.to>"]
+
+
+class FlakyMail(FakeMail):
+    def __init__(self, messages, failures):
+        super().__init__(messages)
+        self.failures = failures
+
+    def reply(self, mid, to, text, idempotency_key):
+        if self.failures:
+            self.failures -= 1
+            from snowglobe import net
+            raise net.HTTPError(400, b'{"name":"ValidationError","errors":[{"path":["x"],"message":"bad"}]}', "http://gw/reply")
+        return super().reply(mid, to, text, idempotency_key)
+
+
+def test_failed_replies_are_logged_with_the_reason_and_retried_after_a_fresh_check(tmp_path):
+    read = lambda mid, item: {"reading": reading(category="meeting", asks_for=["meeting"])}
+    plan = lambda req: {"actions": [{"kind": "reply", "msg": "m1", "template": "meeting_request_received"}]}
+    gate, store, _, b, log, *_ = make_gate(tmp_path, [INVOICE], read, plan)
+    gate.mail = flaky = FlakyMail([INVOICE], failures=1)
+    gate.poll()
+    failed = store.actions("m1")[0]
+    assert failed["status"] == "failed" and "errors" in failed["result"] and "ValidationError" in failed["result"]
+
+    # the owner removes Jane from contacts before the retry: the reply must now wait for approval
+    store.set_contacts({})
+    store.db.execute("UPDATE messages SET contact = NULL WHERE num = 1")
+    assert gate.retry_failed() == ["held"]
+    assert flaky.replies == []
+
+    store.set_contacts({"c1": "jane@acme.example"})
+    store.db.execute("UPDATE messages SET contact = 'c1' WHERE num = 1")
+    store.db.execute("UPDATE actions SET status = 'failed' WHERE num = 1")
+    assert gate.retry_failed() == ["done"]
+    assert len(flaky.replies) == 1
+    assert audit.verify(log.path)[0]
+
+
+def test_agentmail_spam_verdict_is_logged_but_not_shown_to_the_planner(tmp_path):
+    spam = {**ATTACK, "labels": ["received", "spam"]}
+    seen = {}
+    read = lambda mid, item: {"reading": reading(category="attack", addresses_the_agent=True)}
+
+    def plan(req):
+        seen.update(req)
+        return {"actions": []}
+
+    gate, store, m, b, log, *_ = make_gate(tmp_path, [spam], read, plan)
+    gate.poll()
+    first = json.loads(log.path.read_text().splitlines()[0])
+    assert first["event"] == "received" and first["data"]["provider"]["spam"] is True
+    assert "spam" not in json.dumps(seen["records"][0]["sender"]) and "provider" not in json.dumps(seen)

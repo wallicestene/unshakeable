@@ -70,7 +70,7 @@ def poll(gate: Gate) -> dict:
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="snowglobe")
-    ap.add_argument("command", choices=["poll", "check"])
+    ap.add_argument("command", choices=["poll", "check", "retry"])
     ap.add_argument("--config", default=str(DATA / "owner.json"))
     args = ap.parse_args(argv)
     cfg, raw = load_config(Path(args.config))
@@ -85,7 +85,8 @@ def main(argv=None) -> None:
         except BlockingIOError:
             print(json.dumps({"skipped": "another poll is running"}))
             return
-        out = poll(build(cfg, raw))
+        gate = build(cfg, raw)
+        out = poll(gate) if args.command == "poll" else {"retried": gate.retry_failed()}
     print(json.dumps(out))
 
 

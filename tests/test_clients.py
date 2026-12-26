@@ -62,6 +62,7 @@ def test_unseen_is_received_mail_not_yet_seen_oldest_first(fake):
     am = agentmail.AgentMail("http://sprite.internal/v1/gateway/agentmail/ID", "bot@agentmail.to")
     ids = [m["message_id"] for m in am.unseen()]
     assert ids == ["<a@x>", "<b@x>"]
+    assert "include_spam=true" in f.calls[0]["url"]
     assert f.calls[0]["url"].startswith("http://sprite.internal/v1/gateway/agentmail/ID/v0/inboxes/bot%40agentmail.to/")
 
 
@@ -182,3 +183,10 @@ def test_ensure_folder_reuses_an_existing_one(fake):
     f = fake([("GET", "/2.0/folders/1/items", 200, {"entries": [{"type": "folder", "name": "Inbox", "id": "5"}]})])
     assert Box("http://gw").ensure_folder("1", "inbox") == "5"
     assert not [c for c in f.calls if c["method"] == "POST"]
+
+
+def test_idempotency_keys_are_plain_hex_and_stable():
+    k = agentmail.AgentMail.idempotency_key("<010001a2@email.amazonses.com>", "ack_filed")
+    assert k == agentmail.AgentMail.idempotency_key("<010001a2@email.amazonses.com>", "ack_filed")
+    assert k != agentmail.AgentMail.idempotency_key("<010001a2@email.amazonses.com>", "ack_received")
+    assert len(k) == 40 and all(c in "0123456789abcdef" for c in k)
