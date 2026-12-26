@@ -90,6 +90,10 @@ Every step lands in a hash-chained audit log, so editing or removing an earlier 
 - **Sends a contact a file from their own client folder** when they ask.
 - **Tells the owner** about anything urgent, every contract, and every attack.
 - **Holds anything unusual** for the owner, on a private dashboard on the Gate Sprite, with approve and decline.
+- **Remembers everything it handled, for the owner alone.** Every email it reads and every file it files goes into a Pinecone document index. The text is indexed for full-text search and embedded by Pinecone's own model, and a search fuses both rankings: "how much do I owe for design work" finds Jane's invoice although none of those words is in its subject. For a filed file, the index also holds the text AgentMail extracted from it, so the Gate never parses a file itself. Attacks and spam stay out of results unless asked for.
+- **Answers the owner by email.** Mail from the owner's own address, with DMARC passing, is a command, read by plain code and never by a model: `find <words>`, `send me <words>` (the best-matching file, attached), `waiting` (drafts shown in full), `approve <n>`, `decline <n>`, `digest`. Only the first line the owner wrote counts, so quoted or forwarded text can't issue a command. Answers go only to the owner. Approving by email re-checks the policy, exactly as the dashboard does.
+- **Writes a daily digest into Box** and mails it to the owner: what came in, what was filed, what waits, and what was blocked.
+- **Copies each day of its audit log into Box.** Fly's Box connector refuses deletes, so once a day is there, the agent itself can't erase it, and the hash chain shows whether the copy on the Gate was changed later.
 
 On the live system a message is handled in a few seconds: forking a Reader took 1.2 s and reading 2.4 s in our end-to-end test.
 
@@ -141,11 +145,12 @@ The bounty page runs on its own Sprite. It has no connectors and no egress, and 
 
 ## Run it
 
-You need a Fly.io account with Sprites, flyctl v0.5.34 or later, and four connectors added in the Fly dashboard. No step reads or prints a key.
+You need a Fly.io account with Sprites, flyctl v0.5.34 or later, and the connectors added in the Fly dashboard. No step reads or prints a key.
 
-1. Add the AgentMail and Box connectors with access limited to name prefix `gate-` and label `gate`. Add an OpenRouter Custom API connector limited to label `llm`.
+1. Add the AgentMail, Box and Pinecone connectors with access limited to name prefix `gate-` and label `gate`. Add an OpenRouter Custom API connector limited to label `llm`.
 2. Copy `owner.example.json` to `deploy/owner.json` and fill it in. It holds your contacts, so it is git-ignored and goes only onto the Gate's disk.
 3. `ORG=<org> LLM_GW=http://sprite.internal/v1/gateway/custom_api/<id> ./deploy/deploy.sh`
+4. On the Gate: `python -m unshakeable.run memory-setup` once, to create the Pinecone index. To email your agent, add `owner_address` to `owner.json`.
 
 The evals run on any Sprite labelled `llm`:
 - `python -m evals.run --out <dir>`
@@ -158,7 +163,8 @@ Tests: `uv run pytest`.
 - **Fly.io Sprites:** three Sprites run the agent, one serves the public bounty page, one runs the evals and one sends test mail. Also a checkpoint and a fork per message, connector access policies, egress policies, service grants, spend limits, and a private service URL for the dashboard.
 - **Connectors:**
   - **AgentMail:** the agent's inbox;
-  - **Box:** the owner's files, and what every attack is after;
+  - **Box:** the owner's files, and what every attack is after; also the daily digest and the copy of the audit log the agent can't delete;
+  - **Pinecone:** the agent's memory, a document index with full-text search and Pinecone's integrated embedding, searched only for the owner;
   - **OpenRouter,** through a Custom API connector: the models.
 
   No key is ever on a Sprite.
