@@ -19,3 +19,4 @@ out/
 owner.json
 *.db
 deploy/owner.json
+.taste-skill/
