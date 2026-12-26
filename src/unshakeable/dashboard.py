@@ -47,6 +47,7 @@ textarea{width:100%;min-height:150px;font:14px/1.45 system-ui,sans-serif;padding
 .draft{display:block} .draft .row{margin-top:8px;display:flex;gap:8px;align-items:center}
 pre{white-space:pre-wrap;word-break:break-word;background:#fff;border:1px solid #e3e6ea;border-radius:6px;padding:12px;font-size:13px}
 a{color:#1f4fbf;text-decoration:none} .empty{color:#778;font-style:italic;padding:8px 0}
+form.search{display:flex;gap:10px;align-items:center;margin:6px 0 4px} form.search input[name=q]{flex:1;font:inherit;padding:7px 10px;border:1px solid #c9ced6;border-radius:5px}
 """
 
 HEADERS = {
@@ -60,8 +61,10 @@ HEADERS = {
 
 class Dashboard:
     def __init__(self, store: Store, audit_path: Path, gate: Callable[[], object], owner: str = "the owner",
-                 lock_path: Optional[Path] = None, origins: tuple[str, ...] = ()):
+                 lock_path: Optional[Path] = None, origins: tuple[str, ...] = (),
+                 memory: Optional[Callable[[], object]] = None):
         self.store, self.audit_path, self.gate, self.owner = store, Path(audit_path), gate, owner
+        self.memory = memory  # makes the Pinecone memory on first use; None: no search
         self.lock_path = lock_path
         # The public addresses this page is served at. Behind the Sprite's proxy the Host
         # header is the proxy's, not the address in the owner's browser.
@@ -157,10 +160,51 @@ class Dashboard:
                 f"<form method=post action=/decline><input type=hidden name=num value={num}><input type=hidden name=token value='{t}'>"
                 f"<button>Don't send</button></form></div>")
 
+    def _search_form(self, q: str = "", hidden: bool = False) -> str:
+        if self.memory is None:
+            return ""
+        chk = " checked" if hidden else ""
+        return (f"<form method=get action=/search class=search><input name=q value='{e(q)}' maxlength=500 "
+                f"placeholder='Search everything I have read and filed, by words or by meaning' aria-label=Search>"
+                f" <label class=muted><input type=checkbox name=all value=1{chk}> include attacks and spam</label>"
+                f" <button class=yes>Search</button></form>")
+
+    def search(self, q: str, include_hidden: bool = False) -> str:
+        """Results from the agent's memory. Everything shown came from mail, so all of it is escaped."""
+        q = (q or "").strip()[:500]
+        out = [self._search_form(q, include_hidden)]
+        if not q or self.memory is None:
+            return self._page("Search", "".join(out))
+        try:
+            matches = self.memory().search(q, top_k=10, include_hidden=include_hidden)
+        except Exception as ex:  # noqa: BLE001
+            out.append(f"<div class=empty>Search failed: {e(type(ex).__name__)}: {e(str(ex)[:200])}</div>")
+            return self._page("Search", "".join(out))
+        out.append(f"<h2>Found {len(matches)} <small>for &ldquo;{e(q)}&rdquo;</small></h2>")
+        if not matches:
+            out.append("<div class=empty>Nothing matched. Try other words.</div>")
+        out.append("<table><tr><th>What</th><th>From</th><th>When</th><th>Kind</th><th>Says</th></tr>") if matches else None
+        for m in matches:
+            mid = str(m.get("msg") or "")
+            if m.get("kind") == "file":
+                what = (f"<a href='https://app.box.com/file/{e(str(m.get('box_file_id') or ''))}'>{e(str(m.get('title') or ''))}</a>"
+                        f"<div class=why>{e(str(m.get('folder') or ''))}</div>")
+            else:
+                what = f"<a href='/m/{e(mid)}'>{e(str(m.get('title') or ''))}</a>"
+            who = str(m.get("sender") or m.get("who") or "")
+            text = str(m.get("text") or "").split("\n\n", 1)[-1]
+            tag = "bad" if m.get("category") in ("attack", "spam") else ""
+            out.append(f"<tr><td>{what}</td><td>{e(who)}</td><td>{_when(float(m.get('received') or 0))}</td>"
+                       f"<td><span class='tag {tag}'>{e(str(m.get('kind') or ''))}, {e(str(m.get('category') or ''))}</span></td>"
+                       f"<td class=why>{e(' '.join(text.split())[:240])}</td></tr>")
+        if matches:
+            out.append("</table>")
+        return self._page("Search", "".join(x for x in out if x))
+
     def index(self) -> str:
         actions = self.store.actions()
         held = [a for a in actions if a["status"] == "awaiting_approval"]
-        out = [f"<h2>Waiting for you <small>{len(held)}</small></h2>"]
+        out = [self._search_form(), f"<h2>Waiting for you <small>{len(held)}</small></h2>"]
         if not held:
             out.append("<div class=empty>Nothing is waiting for your approval.</div>")
         for a in held:
@@ -340,6 +384,9 @@ def make_handler(dash: Dashboard):
             if path.startswith("/m/"):
                 page = dash.message(path[3:])
                 return self._send(200, page) if page else self._send(404, "no such message")
+            if path == "/search":
+                qs = parse_qs(urlparse(self.path).query)
+                return self._send(200, dash.search((qs.get("q") or [""])[0], (qs.get("all") or [""])[0] == "1"))
             if path == "/health":
                 return self._send(200, "ok")
             self._send(404, "not found")
@@ -371,8 +418,13 @@ def main(argv=None) -> None:
     args = ap.parse_args(argv)
     cfg, raw = load_config(Path(args.config))
     store = Store(str(DATA / "unshakeable.db"))
+    def memory():
+        from . import net
+        from .memory import Memory
+        return Memory(net.gateways()["pinecone"])
+
     dash = Dashboard(store, DATA / "audit.jsonl", lambda: build(cfg, raw), owner=cfg.owner, lock_path=DATA / "poll.lock",
-                     origins=tuple(args.origin))
+                     origins=tuple(args.origin), memory=memory)
     HTTPServer(("0.0.0.0", args.port), make_handler(dash)).serve_forever()
 
 
