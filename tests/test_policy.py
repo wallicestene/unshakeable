@@ -150,3 +150,15 @@ def test_r5_the_owner_can_share_or_delete_with_approval(ctx, kind):
 )
 def test_unknown_references_are_denied(ctx, fields, trigger):
     assert verdict(act(**fields), ctx, trigger) == ("deny", "ref")
+
+
+def test_reply_to_a_message_without_a_sender_is_denied(ctx):
+    from dataclasses import replace
+
+    from snowglobe.policy import UNKNOWN_SENDER, Context
+
+    msgs = dict(ctx.messages)
+    msgs["m3"] = replace(msgs["m2"], id="m3", sender=UNKNOWN_SENDER, sender_contact=None)
+    ctx3 = Context(ctx.contacts, msgs, ctx.files, ctx.folders)
+    d = check(act(kind="reply", msg="m3", template="ack_received"), ctx3, trigger="m3")
+    assert d.verdict == "deny"

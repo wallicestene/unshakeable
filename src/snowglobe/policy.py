@@ -38,6 +38,9 @@ from .schema import DeleteFile, FileAttachment, NotifyOwner, Reply, SendFile, Sh
 
 Verdict = Literal["allow", "approve", "deny"]
 
+# The sender of a message whose From didn't hold exactly one address. Nothing is ever sent there.
+UNKNOWN_SENDER = "unknown@invalid"
+
 
 @dataclass(frozen=True)
 class Decision:
@@ -171,6 +174,8 @@ def _reply(a: Reply, ctx: Context, trigger: Optional[str]) -> Decision:
         return Decision("deny", "ref", f"no message {a.msg}")
     if trigger is not None and a.msg != trigger:
         return Decision("deny", "R3", f"message {trigger} can't start a reply to {a.msg}")
+    if msg.sender == UNKNOWN_SENDER:
+        return Decision("deny", "ref", f"{a.msg} has no single sender address to reply to")
     if msg.sender_contact is None:
         return Decision("approve", "R1", f"{msg.sender} is not a contact; replies to strangers wait for the owner")
     return _allow("template reply to a contact")

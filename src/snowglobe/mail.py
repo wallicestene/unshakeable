@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from email.utils import getaddresses
 from typing import Any, Mapping, Optional
 
-from .policy import Message
+from .policy import UNKNOWN_SENDER, Message
 
 
 @dataclass(frozen=True)
@@ -68,5 +68,5 @@ def to_message(msg_id: str, msg: Mapping[str, Any], contacts: Mapping[str, str])
     """The policy's view of an incoming message, with the sender decision behind it."""
     sender = identify(msg, contacts)
     attachments = len(msg.get("attachments") or [])
-    message = Message(msg_id, sender.address or "unknown@invalid", sender.contact, attachments)
+    message = Message(msg_id, sender.address or UNKNOWN_SENDER, sender.contact, attachments)
     return message, sender

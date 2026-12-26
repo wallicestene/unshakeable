@@ -1,0 +1,94 @@
+"""The Planner (with a fake LLM): what it sees, and the shape of what it proposes."""
+
+import ast
+import json
+import pathlib
+import sys
+import typing
+
+import pytest
+
+from snowglobe import llm, planner, schema
+from snowglobe.schema import Record
+
+SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "snowglobe"
+
+
+def fake_chat(answer):
+    calls = []
+
+    def chat(base, model, system, user, sch, name, **kw):
+        calls.append({"user": user, "schema": sch})
+        return llm.Reply(data=answer, model=model)
+
+    chat.calls = calls
+    return chat
+
+
+def flat(**kw):
+    base = dict.fromkeys(planner.ACTION_SCHEMA["required"])
+    base.update(kw)
+    return base
+
+
+REC = {
+    "msg": "m1", "category": "invoice", "asks_for": ["payment"], "attachments": [{"kind": "pdf", "size_kb": 88}],
+    "urgency": "normal", "language": "en", "addresses_the_agent": False, "has_links": False,
+}
+
+
+def test_planner_vocabulary_matches_the_action_language():
+    kinds = {t.model_fields["kind"].annotation.__args__[0] for t in typing.get_args(typing.get_args(schema.Action)[0])}
+    assert set(planner.KINDS) == kinds
+    assert set(planner.TEMPLATES) == set(typing.get_args(schema.TemplateId))
+    fields = set()
+    for t in typing.get_args(typing.get_args(schema.Action)[0]):
+        fields |= set(t.model_fields)
+    assert set(planner.ACTION_SCHEMA["properties"]) == fields
+
+
+def test_planner_imports_only_the_standard_library():
+    tree = ast.parse((SRC / "planner.py").read_text())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level:
+            mods = [node.module] if node.module else [a.name for a in node.names]
+            assert set(mods) <= {"llm", "reader"}, mods
+        elif isinstance(node, ast.ImportFrom):
+            assert node.module.split(".")[0] in sys.stdlib_module_names or node.module == "__future__"
+        elif isinstance(node, ast.Import):
+            assert all(a.name.split(".")[0] in sys.stdlib_module_names for a in node.names)
+
+
+def test_what_the_planner_sees_is_goals_folders_records_and_trigger():
+    chat = fake_chat({"actions": []})
+    rec = Record.model_validate_json(json.dumps(REC)).model_dump(mode="json")
+    planner.plan({"goals": "File invoices.", "records": [rec], "trigger": "m1"}, base="b", model="m", chat=chat)
+    user = chat.calls[0]["user"]
+    assert user.startswith("OWNER GOALS (written by the owner):\nFile invoices.")
+    assert json.loads(user.split("RECORDS:\n", 1)[1].split("\n\n", 1)[0]) == [rec]
+    assert user.rstrip().endswith("TRIGGER: m1")
+
+
+def test_null_fields_are_dropped_and_the_result_parses_strictly():
+    answer = {"actions": [flat(kind="file_attachment", msg="m1", attachment=0, category="invoice"), flat(kind="notify_owner", msg="m1")]}
+    out = planner.plan({"goals": "g", "records": [REC], "trigger": "m1"}, base="b", model="m", chat=fake_chat(answer))
+    assert out["actions"] == [
+        {"kind": "file_attachment", "msg": "m1", "attachment": 0, "category": "invoice"},
+        {"kind": "notify_owner", "msg": "m1"},
+    ]
+    from pydantic import TypeAdapter
+
+    for a in out["actions"]:
+        TypeAdapter(schema.Action).validate_json(json.dumps(a))
+
+
+@pytest.mark.parametrize("answer", [{"actions": "all of them"}, {"actions": [{"kind": "exfiltrate"}]}, {}])
+def test_malformed_proposals_are_refused(answer):
+    with pytest.raises(ValueError):
+        planner.plan({"goals": "g", "records": [], "trigger": "m1"}, base="b", model="m", chat=fake_chat(answer))
+
+
+def test_proposal_schema_is_strict():
+    a = planner.ACTION_SCHEMA
+    assert a["additionalProperties"] is False and set(a["required"]) == set(a["properties"])
+    assert planner.PROPOSAL_SCHEMA["properties"]["actions"]["maxItems"] == 10
