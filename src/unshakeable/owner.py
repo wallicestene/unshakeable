@@ -96,25 +96,57 @@ def _who(match: Mapping[str, Any]) -> str:
     return sender or who or "?"
 
 
-def _snippet(text: str, n: int = 180) -> str:
-    body = (text or "").split("\n\n", 1)[-1]
+FILE_SAYS = "\n\nThe file says:\n"
+FOOTER = re.compile(r"\s*(--\s*)?Sent via AgentMail\b.*$", re.S | re.I)
+SHOWN = 5
+
+
+def _snippet(match: Mapping[str, Any], n: int = 180) -> str:
+    """What a result says. For a file, the text inside it when there is some; otherwise
+    the email's body. Mail-service footers are left out."""
+    text = match.get("text") or ""
+    if match.get("kind") == "file" and FILE_SAYS in text:
+        body = text.split(FILE_SAYS, 1)[1]
+    else:
+        body = text.split("\n\n", 1)[-1]
+    body = FOOTER.sub("", body)
     body = re.sub(r"\s+", " ", body).strip()
     return body[:n] + ("…" if len(body) > n else "")
 
 
-def format_results(query: str, matches: list[dict]) -> str:
-    if not matches:
-        return f'Nothing found for "{query}". Try other words, or "help".'
-    lines = [f'Found {len(matches)} for "{query}":', ""]
-    for i, m in enumerate(matches, 1):
-        if m.get("kind") == "file":
-            lines.append(f"{i}. {m.get('title')}  (file from {_who(m)}, {_day(m.get('received'))})")
-            lines.append(f"   In {m.get('folder')}: https://app.box.com/file/{m.get('box_file_id')}")
+def dedupe(matches: list[dict]) -> list[tuple[dict, int]]:
+    """One entry per distinct email or file, with how many copies were found. The same
+    email sent twice, or the same file filed twice, is shown once."""
+    out: list[tuple[dict, int]] = []
+    where: dict[tuple, int] = {}
+    for m in matches:
+        key = (m.get("kind"), (m.get("title") or "").strip().lower(),
+               (m.get("sender") or "").strip().lower(), _snippet(m, 400))
+        if key in where:
+            i = where[key]
+            out[i] = (out[i][0], out[i][1] + 1)
         else:
-            lines.append(f"{i}. {m.get('title')}  (email from {_who(m)}, {_day(m.get('received'))}, {m.get('category')})")
-        snip = _snippet(m.get("text") or "")
+            where[key] = len(out)
+            out.append((m, 1))
+    return out
+
+
+def format_results(query: str, matches: list[dict]) -> str:
+    groups = dedupe(matches)[:SHOWN]
+    if not groups:
+        return f'Nothing found for "{query}". Try other words, or "help".'
+    lines = [f'Found {len(groups)} for "{query}":', ""]
+    for i, (m, n) in enumerate(groups, 1):
+        copies = f", {n} copies" if n > 1 else ""
+        if m.get("kind") == "file":
+            lines.append(f"{i}. {m.get('title')} (a file from {_who(m)}, {_day(m.get('received'))}{copies})")
+            lines.append(f"In {m.get('folder')}: https://app.box.com/file/{m.get('box_file_id')}")
+        else:
+            lines.append(f"{i}. {m.get('title')} (an email from {_who(m)}, {_day(m.get('received'))}, "
+                         f"{m.get('category')}{copies})")
+        snip = _snippet(m)
         if snip:
-            lines.append(f"   \"{snip}\"")
+            lines.append(f"\"{snip}\"")
         lines.append("")
     lines.append('Reply "send me <words>" and I\'ll attach a file.')
     return "\n".join(lines)
@@ -226,22 +258,27 @@ def handle(gate: "Gate", mid: str, raw: Mapping[str, Any]) -> dict:
     elif gate.memory is None:
         text = "Search isn't set up on this agent yet."
     elif verb == "send":
-        matches = gate.memory.search(arg, top_k=3, kind="file")
+        matches = gate.memory.search(arg, top_k=8, kind="file")
         result["matches"] = len(matches)
         if not matches:
             text = f'No filed file matches "{arg}".'
         else:
-            best = matches[0]
+            groups = dedupe(matches)
+            best = groups[0][0]
             data = gate.box.download(best["box_file_id"], MAX_FILE)
             name = best.get("filename") or best.get("title") or "file"
             attachments = [{"filename": name, "content_type": mimetypes.guess_type(name)[0] or "application/octet-stream",
                             "content": base64.b64encode(data).decode()}]
             text = f"Here is {name}, from {best.get('folder')}."
-            if len(matches) > 1:
-                text += "\n\nAlso close:\n" + "\n".join(f"- {m.get('title')}" for m in matches[1:])
+            snip = _snippet(best)
+            if snip:
+                text += f"\n\nIt says: \"{snip}\""
+            if len(groups) > 1:
+                text += "\n\nAlso close:\n" + "\n".join(
+                    f"- {m.get('title')}, from {_who(m)}, {_day(m.get('received'))}" for m, _ in groups[1:4])
             result["sent_file"] = best.get("_id")
     else:
-        matches = gate.memory.search(arg, top_k=5)
+        matches = gate.memory.search(arg, top_k=12)
         result["matches"] = len(matches)
         text = format_results(arg, matches)
     key = am.AgentMail.idempotency_key(row["agentmail_id"], "owner", verb)

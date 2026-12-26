@@ -283,3 +283,53 @@ def test_remember_all_rebuilds_memory_from_the_gates_records(tmp_path):
     assert runmod.remember_all(gate) == {"emails": 1, "files": 1}  # the owner's own command stays out
     assert [d["_id"] for d in gate.memory.docs] == ["email:m1", "file:f1"]
     assert "KES 5,000" in gate.memory.docs[1]["text"]
+
+
+# ---- how results read ---------------------------------------------------------------------
+
+def _invoice_email(n):
+    return {"_id": f"email:e{n}", "kind": "email", "title": "Invoice INV-0001 for the design work", "who": "c1",
+            "sender": "jane@acme.example", "received": 1798281600, "category": "invoice",
+            "text": "Invoice INV-0001 for the design work\n\nHi, the invoice is attached.\n\n-- \nSent via AgentMail\nINV-0001.pdf"}
+
+
+def _invoice_file(n):
+    return {"_id": f"file:f{n}", "kind": "file", "title": "INV-0001.pdf", "folder": "Unshakeable/Inbox/Invoices",
+            "box_file_id": f"70{n}", "filename": "INV-0001.pdf", "who": "c1", "sender": "jane@acme.example",
+            "received": 1798281600, "category": "invoice",
+            "text": "INV-0001.pdf\nFiled in Unshakeable/Inbox/Invoices\nFrom the email: Invoice INV-0001\n\n"
+                    "Hi, the invoice is attached.\n\n-- \nSent via AgentMail\n\nThe file says:\n"
+                    "INVOICE INV-0001. Design work, December. Total due: KES 85,000."}
+
+
+def test_copies_of_one_email_or_file_are_shown_once_with_a_count(tmp_path):
+    mem = FakeMemory([_invoice_email(1), _invoice_file(1), _invoice_email(2), _invoice_email(3), _invoice_file(2)])
+    gate, store, m, *_ = make(tmp_path, [from_owner("find invoice from Jane")], memory=mem)
+    gate.poll()
+    text = m.replies[0]["text"]
+    assert text.startswith('Found 2 for "invoice from Jane":')
+    assert text.count("Invoice INV-0001 for the design work (an email") == 1 and "3 copies" in text
+    assert text.count("INV-0001.pdf (a file") == 1 and "2 copies" in text
+
+
+def test_a_file_result_quotes_the_file_and_no_mail_footer(tmp_path):
+    mem = FakeMemory([_invoice_email(1), _invoice_file(1)])
+    gate, store, m, *_ = make(tmp_path, [from_owner("find invoice")], memory=mem)
+    gate.poll()
+    text = m.replies[0]["text"]
+    assert '"INVOICE INV-0001. Design work, December. Total due: KES 85,000."' in text
+    assert '"Hi, the invoice is attached."' in text
+    assert "Sent via AgentMail" not in text
+
+
+def test_send_me_lists_only_other_files_as_also_close(tmp_path):
+    other = {**_invoice_file(9), "_id": "file:f9", "title": "INV-0002.pdf", "filename": "INV-0002.pdf",
+             "text": "INV-0002.pdf\nFiled in Unshakeable/Inbox/Invoices\n\nThe second invoice.", "box_file_id": "709"}
+    mem = FakeMemory([_invoice_file(1), _invoice_file(2), other])
+    gate, store, m, *_ = make(tmp_path, [from_owner("send me the design invoice")], memory=mem)
+    gate.poll()
+    r = m.replies[0]
+    assert r["attachments"][0]["filename"] == "INV-0001.pdf"
+    assert 'It says: "INVOICE INV-0001.' in r["text"]
+    also = r["text"].split("Also close:", 1)[1]
+    assert "INV-0002.pdf" in also and "INV-0001.pdf" not in also
