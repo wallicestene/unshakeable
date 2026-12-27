@@ -52,6 +52,11 @@ CREATE TABLE IF NOT EXISTS spend (day TEXT PRIMARY KEY, usd REAL NOT NULL DEFAUL
 CREATE TABLE IF NOT EXISTS notifications (
   num INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT, created_at REAL NOT NULL, seen INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS outbox (
+  box_id TEXT NOT NULL, sha1 TEXT NOT NULL, contact TEXT NOT NULL, address TEXT NOT NULL, name TEXT NOT NULL,
+  size INTEGER, status TEXT NOT NULL, detail TEXT, at REAL NOT NULL, PRIMARY KEY (box_id, sha1)
+);
+CREATE TABLE IF NOT EXISTS warned (key TEXT PRIMARY KEY, at REAL NOT NULL);
 """
 
 
@@ -254,6 +259,28 @@ class Store:
     def spend(self, day: Optional[str] = None) -> float:
         row = self.db.execute("SELECT usd FROM spend WHERE day = ?", (day or self.today(),)).fetchone()
         return float(row["usd"]) if row else 0.0
+
+    # ---- the owner's Outbox ---------------------------------------------------------
+
+    def outbox_row(self, box_id: str, sha1: str) -> Optional[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM outbox WHERE box_id = ? AND sha1 = ?", (str(box_id), sha1)).fetchone()
+
+    def outbox_put(self, box_id: str, sha1: str, contact: str, address: str, name: str, size: int,
+                   status: str, detail: Optional[str] = None, at: Optional[float] = None) -> None:
+        self.db.execute(
+            "INSERT OR REPLACE INTO outbox (box_id, sha1, contact, address, name, size, status, detail, at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (str(box_id), sha1, contact, address, name, size, status, detail, at or time.time()))
+
+    def outbox_sent(self, since: float, contact: Optional[str] = None) -> list[sqlite3.Row]:
+        q, args = "SELECT * FROM outbox WHERE status = 'sent' AND at >= ?", [since]
+        if contact is not None:
+            q, args = q + " AND contact = ?", args + [contact]
+        return list(self.db.execute(q + " ORDER BY at", args))
+
+    def warn_once(self, key: str) -> bool:
+        """True the first time a key is seen, so one problem is told to the owner once."""
+        return self.db.execute("INSERT OR IGNORE INTO warned (key, at) VALUES (?, ?)", (key, time.time())).rowcount == 1
 
     def notify(self, msg: Optional[str]) -> int:
         return self.db.execute("INSERT INTO notifications (msg, created_at) VALUES (?, ?)", (msg, time.time())).lastrowid

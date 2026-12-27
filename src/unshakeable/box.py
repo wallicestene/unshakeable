@@ -4,6 +4,12 @@ Measured on Dec 26: the connector forwards reading, creating folders and uploadi
 including new versions of existing files. It refuses delete, share, collaborate,
 move, rename, copy and metadata. This client exposes no way to upload a new
 version: Unshakeable only ever adds new files.
+
+Two folders under the agent's root are the owner's alone: Library (documents the owner
+keeps for `send me`) and Outbox (files the owner wants sent to a contact). The agent
+reads them and never puts a file in them: `ensure_path` won't hand out their ids for
+writing, and every upload first asks Box where the folder sits and refuses one inside
+them, or anywhere outside the agent's root.
 """
 
 from __future__ import annotations
@@ -15,6 +21,12 @@ import unicodedata
 from typing import Optional
 
 from . import net
+
+SEALED = frozenset({"library", "outbox"})  # top-level folders the agent reads and never writes into
+
+
+class SealedFolder(ValueError):
+    """An upload aimed at a folder the agent must never write into."""
 
 
 def safe_filename(name: Optional[str], fallback: str = "attachment") -> str:
@@ -31,8 +43,9 @@ def safe_filename(name: Optional[str], fallback: str = "attachment") -> str:
 
 
 class Box:
-    def __init__(self, gateway_base: str):
+    def __init__(self, gateway_base: str, root: Optional[str] = None):
         self.base = gateway_base.rstrip("/")
+        self.root = str(root) if root is not None else None  # the agent's own folder; uploads stay inside it
 
     def items(self, folder_id: str, fields: str = "id,name,type") -> list[dict]:
         """Everything in a folder, every page of it."""
@@ -63,11 +76,30 @@ class Box:
                     return found
             raise
 
-    def ensure_path(self, root_id: str, parts: list[str]) -> str:
+    def ensure_path(self, root_id: str, parts: list[str], *, sealed: bool = False) -> str:
+        """The id of root/parts, creating folders as needed. A path into Library or Outbox
+        needs sealed=True: only the code that reads those folders asks for one."""
+        if parts and str(parts[0]).strip().lower() in SEALED and not sealed:
+            raise SealedFolder(f"{parts[0]} is the owner's folder; the agent doesn't write into it")
         folder = root_id
         for part in parts:
             folder = self.ensure_folder(folder, part)
         return folder
+
+    def check_writable(self, folder_id: str) -> None:
+        """Refuse a folder outside the agent's root, or inside Library or Outbox. Asks Box
+        where the folder really is, so a stale or planted id can't get around it."""
+        if self.root is None:
+            return
+        info = net.get_json(f"{self.base}/2.0/folders/{folder_id}?fields=id,name,path_collection")
+        chain = [(str(e.get("id")), str(e.get("name") or "")) for e in (info.get("path_collection") or {}).get("entries", [])]
+        chain.append((str(info.get("id", folder_id)), str(info.get("name") or "")))
+        ids = [i for i, _ in chain]
+        if self.root not in ids:
+            raise SealedFolder("that folder is outside the agent's folder in Box")
+        below = chain[ids.index(self.root) + 1:]
+        if below and below[0][1].strip().lower() in SEALED:
+            raise SealedFolder(f"{below[0][1]} is the owner's folder; the agent doesn't write into it")
 
     def download(self, file_id: str, max_bytes: int = 25 * 1024 * 1024) -> bytes:
         if not str(file_id).isdigit():
@@ -88,6 +120,7 @@ class Box:
         name clash there with 409, never by adding a version.
         """
         name = safe_filename(name)
+        self.check_writable(folder_id)
         taken = {e.get("name", "").lower() for e in self.items(folder_id)}
         stem, dot, ext = name.rpartition(".") if "." in name else (name, "", "")
         candidate, n = name, 1

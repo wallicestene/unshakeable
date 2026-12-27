@@ -122,6 +122,7 @@ daily() {  # daily <name> <cron> <command>
 daily mirror '7 0 * * *' mirror
 daily digest '30 4 * * *' digest
 daily library '*/15 * * * *' library-sync  # the owner's Box Library, indexed for find and send me
+daily outbox '*/5 * * * *' outbox  # files the owner drops in Unshakeable/Outbox/<contact> go to that contact
 
 say "done"
 fly sprites list -o "$ORG"

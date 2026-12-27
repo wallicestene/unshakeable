@@ -40,11 +40,19 @@ class FakeMail:
 
 
 class FakeBox:
+    """Box as the tests see it. Like the real client, it won't hand out a Library or Outbox
+    folder for writing, and refuses any upload into one, so every test checks that rule."""
     def __init__(self):
-        self.paths, self.uploads = {}, []
+        self.paths, self.uploads, self.sealed = {}, [], set()
 
-    def ensure_path(self, root, parts):
-        return self.paths.setdefault("/".join([root, *parts]), str(1000 + len(self.paths)))
+    def ensure_path(self, root, parts, sealed=False):
+        from unshakeable.box import SEALED, SealedFolder
+        if parts and parts[0].lower() in SEALED and not sealed:
+            raise SealedFolder(parts[0])
+        fid = self.paths.setdefault("/".join([root, *parts]), str(1000 + len(self.paths)))
+        if parts and parts[0].lower() in SEALED:
+            self.sealed.add(fid)
+        return fid
 
     def items(self, folder, fields="id,name,type"):
         return list(getattr(self, "listing", {}).get(folder, []))
@@ -53,6 +61,9 @@ class FakeBox:
         return self.upload_named(folder, name, data, ctype)[0]
 
     def upload_named(self, folder, name, data, ctype):
+        from unshakeable.box import SealedFolder
+        if folder in self.sealed:
+            raise SealedFolder(folder)
         self.stored = getattr(self, "stored", [])  # (folder, name Box gave it), alongside uploads
         taken = {n.lower() for f, n in self.stored if f == folder}
         stem, dot, ext = name.rpartition(".") if "." in name else (name, "", "")

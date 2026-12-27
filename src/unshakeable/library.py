@@ -101,7 +101,7 @@ def sync(gate: "Gate", force: bool = False) -> dict:
     in full next time."""
     if gate.memory is None:
         return {"library": "no Pinecone connector"}
-    root = gate.box.ensure_path(gate.cfg.box_root, [FOLDER])
+    root = gate.box.ensure_path(gate.cfg.box_root, [FOLDER], sealed=True)
     files = walk(gate.box, root, f"Unshakeable/{FOLDER}")
     known = {r["box_id"]: r for r in gate.store.library()}
     changed = [f for f in files if force or _differs(known.get(str(f["id"])), f)]

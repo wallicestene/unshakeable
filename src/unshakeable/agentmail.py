@@ -54,7 +54,8 @@ class AgentMail:
         return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:40]
 
     def send(self, to: str, subject: str, text: str, idempotency_key: str, attachments: Optional[list] = None) -> dict:
-        """A new message to one address. The Gate uses it only for the owner's own address."""
+        """A new message to one address: the owner's own, or a contact the owner sends a
+        file to from the Outbox (outbox.py). Never an address taken from mail."""
         return net.post_json(
             f"{self.ibase}/messages/send",
             {"to": [to], "subject": subject, "text": text, **({"attachments": attachments} if attachments else {})},

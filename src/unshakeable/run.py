@@ -17,7 +17,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import bounty, library, net, owner
+from . import bounty, library, net, outbox, owner
 from .agentmail import AgentMail
 from .audit import AuditLog
 from .box import Box
@@ -58,7 +58,7 @@ def build(cfg: Config, raw: dict) -> Gate:
         cfg,
         store,
         AgentMail(gws["agentmail"], cfg.inbox),
-        Box(gws["box"]),
+        Box(gws["box"], root=cfg.box_root),
         readers.read,
         lambda req: post_json(planner_url, req, timeout=120),
         AuditLog(DATA / "audit.jsonl"),
@@ -251,7 +251,7 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="unshakeable")
     ap.add_argument("command", choices=["poll", "check", "retry", "pause", "resume", "bounty-setup", "bounty-open",
                                         "memory-setup", "remember-all", "digest", "mirror", "hash-files",
-                                        "forget-copies", "sync-box", "library-sync"])
+                                        "forget-copies", "sync-box", "library-sync", "outbox"])
     ap.add_argument("--config", default=str(DATA / "owner.json"))
     args = ap.parse_args(argv)
     cfg, raw = load_config(Path(args.config))
@@ -310,6 +310,8 @@ def main(argv=None) -> None:
             out = sync_box(gate)
         elif args.command == "library-sync":
             out = library.sync(gate)
+        elif args.command == "outbox":
+            out = outbox.sync(gate)
         else:
             out = {"retried": gate.retry_failed()}
     print(json.dumps(out))

@@ -30,7 +30,7 @@ from collections import Counter
 from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 from . import agentmail as am
-from . import net
+from . import net, outbox
 
 if TYPE_CHECKING:  # pragma: no cover
     from .gate import Gate
@@ -40,6 +40,7 @@ HELP = """Here is what I can do when you email me from this address. Put one com
 - find <words>: I search every email and file I've handled, and your Library. You can also just ask, like "where is the Acme invoice?"
 - send me <words>: I attach the best-matching file from your Box, like "send me my CV".
 - library: what's in your Library. Put any file in the Unshakeable/Library folder in your Box and I can find it and send it to you.
+- To send a file to a contact, put it in their folder in Unshakeable/Outbox in your Box (each folder is named with a contact's address). I send it within a few minutes and tell you.
 - waiting: what's waiting for your OK, with drafts in full.
 - approve <n>, or decline <n>: your decision on waiting item n.
 - digest: the last 24 hours."""
@@ -298,6 +299,21 @@ def waiting(gate: "Gate") -> str:
     return "\n".join(lines)
 
 
+def provenance(gate: "Gate", f: Mapping[str, Any]) -> str:
+    """Where a filed file came from: who sent it, whether their address was proven, and what
+    the Reader made of the email. Box's connector refuses comments and descriptions, so this
+    lives in the digest, which is written into Box every day."""
+    link = f"https://app.box.com/file/{f['box_id']}"
+    m = gate.store.message(f["msg"]) if f["msg"] else None
+    if m is None:
+        return f"{f['name']}: {link}"
+    who = "your contact" if m["contact"] else "a stranger"
+    proof = "address proven by DMARC" if m["authenticated"] else "address not proven"
+    category = json.loads(m["record"]).get("category") if m["record"] else None
+    read = f", read as {category}" if category else ""
+    return f"{f['name']}, from {m['sender'] or 'an unknown sender'} ({who}, {proof}){read}: {link}"
+
+
 def digest(gate: "Gate", since: Optional[float] = None, now: Optional[float] = None) -> str:
     """The last 24 hours, from the Gate's own records. Plain code; no model."""
     now = now or time.time()
@@ -324,9 +340,10 @@ def digest(gate: "Gate", since: Optional[float] = None, now: Optional[float] = N
     copies = sum(1 for _, res in filing if res.get("copy_of"))
     if new_files:
         lines += ["", "Filed into your Box:"]
-        lines += [f"- {f['name']}: https://app.box.com/file/{f['box_id']}" for f in new_files]
+        lines += [f"- {provenance(gate, f)}" for f in new_files]
     if copies:
         lines.append(f"Not filed again: {copies} {'copy' if copies == 1 else 'copies'} of a file the same sender had already sent.")
+    lines += outbox.digest_lines(gate, since)
     replies = sum(1 for r in done if json.loads(r["action"]).get("kind") in ("reply", "send_file", "draft_reply"))
     if replies:
         lines.append(f"\nReplies sent for you: {replies}.")

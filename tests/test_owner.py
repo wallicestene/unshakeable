@@ -395,7 +395,7 @@ def test_the_same_sender_sending_the_same_file_again_files_one_copy(tmp_path):
     gate.mail.messages["<own-dg@owner.example>"] = from_owner("digest", mid="<own-dg@owner.example>")
     gate.poll()
     text = m.replies[-1]["text"]
-    assert text.count("- INV-1.pdf: https://app.box.com/file/") == 1
+    assert text.count("- INV-1.pdf, from jane@acme.example") == 1
     assert "Not filed again: 1 copy of a file the same sender had already sent." in text
 
 
@@ -552,7 +552,7 @@ def test_send_me_says_so_when_everything_that_matched_was_deleted(tmp_path):
 
 def _library(b, files, sub=None):
     """Lay out a Library in the fake Box: files at the top, and optionally one subfolder."""
-    root = b.ensure_path("451", ["Library"])
+    root = b.ensure_path("451", ["Library"], sealed=True)
     entries = [{"type": "file", **f} for f in files]
     b.listing = {root: entries}
     if sub:
