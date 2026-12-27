@@ -21,3 +21,6 @@ owner.json
 deploy/owner.json
 .taste-skill/
 .impeccable/
+
+# our own test-mail helpers (kept locally)
+live/
