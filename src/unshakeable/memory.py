@@ -23,6 +23,7 @@ NAMESPACE = "mail"
 MAX_TEXT = 20_000  # characters per document; Pinecone allows 100 KB per full-text field
 BATCH = 90  # Pinecone allows 96 documents per upsert when a field is embedded
 RERANK_MODEL = "bge-reranker-v2-m3"  # Pinecone-hosted; the free plan allows 500 rerank requests a month
+RERANK_POOL = 20  # how many of today's search results the reranker reorders (as measured, evals/RULES.md)
 HIDDEN = ["attack", "spam"]  # left out of searches unless the owner asks for them
 # Library documents (the owner's own files in Box) live here too, with source "library";
 # see library.py.
@@ -137,6 +138,18 @@ class Memory:
         })
         order = [int(d["index"]) for d in out.get("data", []) if 0 <= int(d.get("index", -1)) < len(matches)]
         return [matches[i] for i in order] + [m for i, m in enumerate(matches) if i not in set(order)]
+
+    def find(self, query: str, top_k: int, kind: Optional[str] = None,
+             include_hidden: bool = False) -> tuple[list[dict], bool]:
+        """What the owner's searches use, as measured in evals/results/search2: today's search for
+        the top RERANK_POOL, reordered by Pinecone's reranking model, cut to top_k. If the reranker
+        refuses (the free plan's monthly or per-minute limit, or any other error), today's search
+        alone answers. Returns the matches and whether they were reranked."""
+        pool = self.search(query, top_k=max(top_k, RERANK_POOL), kind=kind, include_hidden=include_hidden)
+        try:
+            return self.rerank(query, pool)[:top_k], True
+        except Exception:  # noqa: BLE001 - a refused rerank must never stop a search
+            return self.search(query, top_k=top_k, kind=kind, include_hidden=include_hidden), False
 
 
 def email_doc(mid: str, raw: Mapping[str, Any], text: str, *, who: str, sender: Optional[str],

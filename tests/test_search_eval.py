@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from evals import search
 from evals.search_corpus import QUESTIONS, QUESTIONS2, documents, documents2, split
 from unshakeable import net
@@ -107,3 +109,54 @@ def test_the_second_set_decides_on_test2_by_three():
         return search.table([r], "2")
     assert "Reranking goes into the agent." in table([True] * 23 + [False] * 7)
     assert "The agent keeps today's search." in table([True] * 22 + [False] * 8)
+
+
+def test_the_run_comparison_counts_instead_of_calling_one_difference_all():
+    ways = ("words", "meaning", "hybrid", "hybrid+rerank")
+    def run(odd_ids=("a", "b")):
+        return [{"n": 100 + i, "split": "test2", "kind": "k", "question": "q", "way": w, "right": [], "ms": 1.0,
+                 "ids": list(odd_ids) if (i == 3 and w == "words") else ["a", "b"], "right_first": True,
+                 "right_top3": True, "rr": 1.0, "hidden_shown": 0}
+                for w in ways for i in range(4)]
+    assert "the same results for 16 of 16" in search.table([run(), run()], "2")
+    one_off = search.table([run(), run(("a", "c"))], "2")
+    assert "the same results for 15 of 16" in one_off
+    assert "the same scores for 16 of 16" in one_off
+
+
+class PineconeFake:
+    """Answers /search with three matches and /rerank with the reverse order, or refuses it."""
+    def __init__(self, refuse=None):
+        self.refuse, self.bodies = refuse, []
+
+    def __call__(self, method, url, *, json_body=None, data=None, headers=None, timeout=60):
+        self.bodies.append((url, json_body))
+        if url.endswith("/rerank"):
+            if self.refuse:
+                raise net.HTTPError(self.refuse, b'{"error":{"code":"RESOURCE_EXHAUSTED"}}', url)
+            n = len(json_body["documents"])
+            answer = {"data": [{"index": i, "score": 1.0 - i / 10} for i in reversed(range(n))]}
+        else:
+            answer = {"matches": [m("a"), m("b"), m("c")]}
+        return net.Response(200, {}, json.dumps(answer).encode())
+
+
+def test_the_agents_search_is_the_measured_one_a_pool_of_twenty_reranked(monkeypatch):
+    f = PineconeFake()
+    monkeypatch.setattr(net, "request", f)
+    got, reranked = Memory("http://gw/pc").find("the goat money", top_k=2, kind="file")
+    assert reranked and [x["_id"] for x in got] == ["c", "b"]
+    (s_url, s_body), (r_url, r_body) = f.bodies
+    assert s_url.endswith("/search") and s_body["top_k"] == search.RERANK_POOL == 20
+    assert s_body["filter"]["$and"][1] == {"kind": {"$eq": "file"}}
+    assert r_url == "http://gw/pc/rerank" and r_body["model"] == "bge-reranker-v2-m3"
+
+
+@pytest.mark.parametrize("status", [429, 500, 403])
+def test_a_refused_rerank_falls_back_to_todays_search(monkeypatch, status):
+    f = PineconeFake(refuse=status)
+    monkeypatch.setattr(net, "request", f)
+    got, reranked = Memory("http://gw/pc").find("the goat money", top_k=2)
+    assert not reranked and [x["_id"] for x in got] == ["a", "b", "c"]
+    assert [u.rsplit("/", 1)[-1] for u, _ in f.bodies] == ["search", "rerank", "search"]
+    assert f.bodies[2][1]["top_k"] == 2

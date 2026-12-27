@@ -400,7 +400,7 @@ def handle(gate: "Gate", mid: str, raw: Mapping[str, Any]) -> dict:
     elif gate.memory is None:
         text = "Search isn't set up on this agent yet."
     elif verb == "send":
-        matches = gate.memory.search(arg, top_k=8, kind="file")
+        matches, result["reranked"] = gate.memory.find(arg, top_k=8, kind="file")
         result["matches"] = len(matches)
         if not matches:
             text = f'No filed file matches "{arg}".'
@@ -443,7 +443,7 @@ def handle(gate: "Gate", mid: str, raw: Mapping[str, Any]) -> dict:
                     f"- {m.get('title')}, from {_who(m)}, {_day(m.get('received'))}" for m in others)
             result["sent_file"] = best.get("_id")
     else:
-        matches = gate.memory.search(arg, top_k=12)
+        matches, result["reranked"] = gate.memory.find(arg, top_k=12)
         result["matches"] = len(matches)
         text = format_results(arg, matches)
     key = am.AgentMail.idempotency_key(row["agentmail_id"], "owner", verb)

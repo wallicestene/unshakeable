@@ -35,8 +35,19 @@ class FakeMemory:
         return len(ids)
 
     def search(self, query, top_k=5, kind=None, include_hidden=False):
-        self.queries.append({"query": query, "kind": kind, "include_hidden": include_hidden})
-        return [m for m in self.matches if kind is None or m.get("kind") == kind]
+        self.queries.append({"query": query, "kind": kind, "include_hidden": include_hidden, "top_k": top_k})
+        return [m for m in self.matches if kind is None or m.get("kind") == kind][:top_k]
+
+    find = Memory.find  # the real logic: today's search for a pool, then the reranker
+
+    def rerank(self, query, matches):
+        self.reranks = getattr(self, "reranks", []) + [(query, len(matches))]
+        if getattr(self, "rerank_fails", False):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+        order = getattr(self, "rerank_order", None)  # ids, best first, as the reranking model would give them
+        if order:
+            return sorted(matches, key=lambda m: order.index(m["_id"]) if m["_id"] in order else len(order))
+        return list(matches)
 
 
 class MailWithText(FakeMail):
@@ -135,7 +146,8 @@ def test_find_answers_the_owner_with_results_and_box_links(tmp_path):
     mem = FakeMemory(MATCHES)
     gate, store, m, *_ = make(tmp_path, [from_owner("find acme invoice or coffee")], memory=mem)
     gate.poll()
-    assert mem.queries == [{"query": "acme invoice or coffee", "kind": None, "include_hidden": False}]
+    assert mem.queries == [{"query": "acme invoice or coffee", "kind": None, "include_hidden": False, "top_k": 20}]
+    assert mem.reranks == [("acme invoice or coffee", 2)]
     text = m.replies[0]["text"]
     assert m.replies[0]["to"] == OWNER
     assert "INV-0042.pdf" in text and "https://app.box.com/file/9001" in text and "KES 120,000" in text
@@ -824,3 +836,38 @@ def test_find_quotes_the_answering_line_from_a_library_pdf(tmp_path):
     gate.mail.messages["<own-n@owner.example>"] = from_owner("find notice period", mid="<own-n@owner.example>")
     gate.poll()
     assert "\"Notice period: two months' written notice\"" in m.replies[-1]["text"]
+
+
+
+def _audit_events(gate, event):
+    return [e for e in (json.loads(line) for line in gate.audit.path.read_text().splitlines()) if e["event"] == event]
+
+
+def test_find_lists_results_in_the_rerankers_order(tmp_path):
+    mem = FakeMemory(MATCHES)
+    mem.rerank_order = ["email:m3", "file:f1"]
+    gate, store, m, *_ = make(tmp_path, [from_owner("find coffee or the acme invoice")], memory=mem)
+    gate.poll()
+    text = m.replies[0]["text"]
+    assert text.index("Coffee next week?") < text.index("INV-0042.pdf")
+    assert _audit_events(gate, "owner_reply")[-1]["data"]["reranked"] is True
+
+
+def test_send_me_attaches_the_file_the_reranker_puts_first(tmp_path):
+    other = {**_invoice_file(9), "_id": "file:f9", "title": "INV-0002.pdf", "filename": "INV-0002.pdf",
+             "text": "INV-0002.pdf\nFiled in Unshakeable/Inbox/Invoices\n\nThe second invoice.", "box_file_id": "709"}
+    mem = FakeMemory([_invoice_file(1), other])
+    mem.rerank_order = ["file:f9", "file:f1"]
+    gate, store, m, *_ = make(tmp_path, [from_owner("send me the second invoice")], memory=mem)
+    gate.poll()
+    assert m.replies[0]["attachments"][0]["filename"] == "INV-0002.pdf"
+    assert mem.queries[0]["top_k"] == 20 and mem.queries[0]["kind"] == "file"
+
+
+def test_a_refused_rerank_still_answers_the_owner_with_todays_search(tmp_path):
+    mem = FakeMemory(MATCHES)
+    mem.rerank_fails = True
+    gate, store, m, *_ = make(tmp_path, [from_owner("find acme invoice")], memory=mem)
+    gate.poll()
+    assert len(m.replies) == 1 and "INV-0042.pdf" in m.replies[0]["text"]
+    assert _audit_events(gate, "owner_reply")[-1]["data"]["reranked"] is False

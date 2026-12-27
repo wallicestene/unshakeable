@@ -3,6 +3,7 @@
 import json
 
 from unshakeable.dashboard import Dashboard
+from unshakeable.memory import Memory
 
 from test_gate import ATTACK, make_gate, reading
 
@@ -86,6 +87,11 @@ class _Memory:
     def search(self, q, top_k=5, kind=None, include_hidden=False):
         self.calls.append((q, include_hidden))
         return self.matches
+
+    find = Memory.find
+
+    def rerank(self, q, matches):
+        return list(matches)
 
 
 def test_search_shows_memory_results_escaped(tmp_path):

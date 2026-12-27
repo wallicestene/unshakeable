@@ -1,5 +1,9 @@
 # Search measurement, Dec 27
 
+> **Later the same day:** a second, fresh set of 30 held-out questions decided the question
+> this set couldn't. Reranking won there by the rules' margin and now ships in the agent.
+> See `../search2/NOTES.md`. What follows is set 1 as it was measured.
+
 Rules: `evals/RULES.md`, "Search measurement", committed in fefe56f before the first
 search ran. Data and questions: `evals/search_corpus.py`. Harness: `evals/search.py`.
 Tables: `summary.md` (the mean of two runs, which were identical).

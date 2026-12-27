@@ -176,7 +176,7 @@ class Dashboard:
         if not q or self.memory is None:
             return self._page("Search", "".join(out))
         try:
-            matches = self.memory().search(q, top_k=10, include_hidden=include_hidden)
+            matches, _ = self.memory().find(q, top_k=10, include_hidden=include_hidden)
         except Exception as ex:  # noqa: BLE001
             out.append(f"<div class=empty>Search failed: {e(type(ex).__name__)}: {e(str(ex)[:200])}</div>")
             return self._page("Search", "".join(out))

@@ -41,6 +41,6 @@
 
 Rerank on dev: right first 20.0 vs 19.0 for today's search; top 3 20.0 vs 19.0. The agent keeps today's search.
 
-Runs 1 and 2 returned the same results for every question and way.
+Runs 1 and 2 returned the same results for 240 of 240 question-and-way pairs, and the same scores for 240 of 240.
 
 Test questions today's search got wrong first: 14. "how much will the plumber charge"; 21. "when is my return flight"; 23. "how much notice to end the campaign contract"; 27. "invoice due 16 December"; 32. "how much does Acme Design charge for December"; 41. "chama contribution for December"; 44. "ada ya shule"; 57. "who wants me to bring chairs".

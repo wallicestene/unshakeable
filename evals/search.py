@@ -16,7 +16,7 @@ from pathlib import Path
 
 from evals.search_corpus import QUESTIONS, QUESTIONS2, documents, documents2, split
 from unshakeable import net, owner
-from unshakeable.memory import HIDDEN, Memory
+from unshakeable.memory import HIDDEN, RERANK_POOL, Memory
 
 # per set: namespace, documents, questions, the split a question is in, and the decision rule
 SETS = {
@@ -25,7 +25,7 @@ SETS = {
     "2": {"namespace": "eval-search-2", "docs": documents2, "questions": QUESTIONS2, "split": lambda n: "test2",
           "decide_on": "test2", "margin": 3},
 }
-FIND_TOP, SEND_TOP, RERANK_POOL = 12, 8, 20
+FIND_TOP, SEND_TOP = 12, 8
 WAYS = ["words", "meaning", "hybrid", "hybrid+rerank"]
 
 
@@ -141,8 +141,13 @@ def table(runs: list[list[dict]], which: str = "1") -> str:
               f"top 3 {d_r['top3']:.1f} vs {d_h['top3']:.1f}. "
               + ("Reranking goes into the agent." if ship else "The agent keeps today's search."), ""]
     if len(runs) > 1:
-        same = all(a["ids"] == b["ids"] for a, b in zip(runs[0], runs[1]))
-        lines.append(f"Runs 1 and 2 returned {'the same' if same else 'different'} results for every question and way.")
+        other = {(r["n"], r["way"]): r for r in runs[1]}
+        pairs = [(a, other.get((a["n"], a["way"]))) for a in runs[0]]
+        same = sum(1 for a, b in pairs if b is not None and a["ids"] == b["ids"])
+        scored = sum(1 for a, b in pairs if b is not None
+                     and (a["right_first"], a["right_top3"]) == (b["right_first"], b["right_top3"]))
+        lines.append(f"Runs 1 and 2 returned the same results for {same} of {len(pairs)} question-and-way pairs, "
+                     f"and the same scores for {scored} of {len(pairs)}.")
     misses = sorted({(r["n"], r["question"]) for r in runs[0] if r["way"] == "hybrid" and r["split"] == headline and not r["right_first"]})
     lines += ["", f"{headline.capitalize()} questions today's search got wrong first: "
               + ("; ".join(f"{n}. \"{q}\"" for n, q in misses) if misses else "none") + "."]
