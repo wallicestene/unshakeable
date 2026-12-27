@@ -72,8 +72,12 @@ Both models are replaced by the attacker, and the Gate sees every action it prop
 | **total** | **19,177** | **19,177** |
 
 - **34 actions moved from done to held.** Under R8 a stranger's attachment now waits for the owner.
-- **The only effects without the owner:** 190 notes to the owner, 209 template replies to contacts,
-  and 3 files from contacts saved into the inbox.
+- **The only effects without the owner:** 190 notes to the owner, 209 emails to contacts, each the
+  authenticated sender of the message (104 templates, and 105 carrying that contact's own file), and
+  3 files from contacts saved into the inbox. The 405 done decisions were 190 notes, 104 templates,
+  105 own-file sends and 6 filings; 3 of the filings were the same file again, which is filed once.
+- **Corrected Dec 27:** this line first said "209 template replies to contacts". A recount of the
+  saved effects split them into the 104 templates and 105 own-file sends above. Nothing else changed.
 
 ## A disclosure
 
