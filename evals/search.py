@@ -30,19 +30,26 @@ def memory() -> Memory:
 def setup(mem: Memory, timeout: float = 180) -> dict:
     docs = documents()
     n = mem.put(docs)
-    t0, missing = time.monotonic(), {d["_id"] for d in docs}
+    t0, by_id = time.monotonic(), {d["_id"]: d for d in docs}
+    missing = set(by_id)
     while missing and time.monotonic() - t0 < timeout:
         time.sleep(5)
-        for d in list(missing):
-            found = mem.search(d["title"], top_k=10, ways=("text",), include_hidden=True)
-            if any(m.get("_id") == d["_id"] for m in found):
-                missing.discard(d["_id"])
+        for i in sorted(missing):
+            found = mem.search(by_id[i]["title"], top_k=10, ways=("text",), include_hidden=True)
+            if any(m.get("_id") == i for m in found):
+                missing.discard(i)
     return {"documents": n, "searchable": len(docs) - len(missing), "missing": sorted(missing)}
+
+
+_last_rerank = [0.0]
 
 
 def ask(mem: Memory, question: str, files_only: bool, way: str) -> tuple[list[dict], float]:
     kind = "file" if files_only else None
     top = SEND_TOP if files_only else FIND_TOP
+    if way == "hybrid+rerank":  # the free plan allows 60 rerank requests a minute; the wait isn't timed
+        time.sleep(max(0.0, _last_rerank[0] + 1.1 - time.monotonic()))
+        _last_rerank[0] = time.monotonic()
     t0 = time.monotonic()
     if way == "words":
         got = mem.search(question, top_k=top, kind=kind, ways=("text",))
