@@ -34,8 +34,9 @@ class FakeMail:
     def mark_seen(self, mid):
         self.seen.append(mid)
 
-    def reply(self, mid, to, text, idempotency_key, attachments=None):
-        self.replies.append({"msg": mid, "to": to, "text": text, "key": idempotency_key, "attachments": attachments})
+    def reply(self, mid, to, text, idempotency_key, attachments=None, html=None):
+        self.replies.append({"msg": mid, "to": to, "text": text, "key": idempotency_key, "attachments": attachments,
+                             **({"html": html} if html is not None else {})})
         return {"message_id": "r"}
 
 

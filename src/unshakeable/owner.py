@@ -45,6 +45,9 @@ HELP = """Here is what I can do when you email me from this address. Put one com
 - approve <n>, or decline <n>: your decision on waiting item n.
 - digest: the last 24 hours."""
 
+TITLES = {"help": "What I can do", "find": "What I found", "send": "Your file", "library": "Your Library",
+          "waiting": "Waiting for you", "approve": "Done", "decline": "Declined", "digest": "Your digest"}
+
 QUOTE_START = re.compile(r"^(>|On .{4,200} wrote:\s*$|-{2,} ?(Original|Forwarded) [Mm]essage ?-{2,}|From: )")
 PREFIX = re.compile(r"^\s*((re|fwd?|aw|sv)\s*:\s*)+", re.I)
 MAX_FILE = 20 * 1024 * 1024
@@ -444,6 +447,7 @@ def handle(gate: "Gate", mid: str, raw: Mapping[str, Any]) -> dict:
         result["matches"] = len(matches)
         text = format_results(arg, matches)
     key = am.AgentMail.idempotency_key(row["agentmail_id"], "owner", verb)
-    gate.mail.reply(row["agentmail_id"], gate.cfg.owner_address, text, idempotency_key=key, attachments=attachments)
+    gate.mail.reply(row["agentmail_id"], gate.cfg.owner_address, text, idempotency_key=key, attachments=attachments,
+                    **gate.knit(text, TITLES.get(verb, "Unshakeable"), to_owner=True))
     gate.audit.append("owner_reply", msg=mid, **result)
     return result

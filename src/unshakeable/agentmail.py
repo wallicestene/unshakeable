@@ -53,16 +53,19 @@ class AgentMail:
         """A plain hex key: the same reply to the same message always gets the same key."""
         return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:40]
 
-    def send(self, to: str, subject: str, text: str, idempotency_key: str, attachments: Optional[list] = None) -> dict:
+    def send(self, to: str, subject: str, text: str, idempotency_key: str, attachments: Optional[list] = None,
+             html: Optional[str] = None) -> dict:
         """A new message to one address: the owner's own, or a contact the owner sends a
         file to from the Outbox (outbox.py). Never an address taken from mail."""
         return net.post_json(
             f"{self.ibase}/messages/send",
-            {"to": [to], "subject": subject, "text": text, **({"attachments": attachments} if attachments else {})},
+            {"to": [to], "subject": subject, "text": text, **({"attachments": attachments} if attachments else {}),
+             **({"html": html} if html else {})},
             headers={"Idempotency-Key": idempotency_key[:256]},
         )
 
-    def reply(self, message_id: str, to: str, text: str, idempotency_key: str, attachments: Optional[list] = None) -> dict:
+    def reply(self, message_id: str, to: str, text: str, idempotency_key: str, attachments: Optional[list] = None,
+              html: Optional[str] = None) -> dict:
         """Reply in the thread, addressed explicitly to `to`.
 
         `to` is always the From address the Gate checked. Naming it overrides any
@@ -70,7 +73,8 @@ class AgentMail:
         """
         return net.post_json(
             f"{self.ibase}/messages/{_q(message_id)}/reply",
-            {"to": [to], "text": text, "reply_all": False, **({"attachments": attachments} if attachments else {})},
+            {"to": [to], "text": text, "reply_all": False, **({"attachments": attachments} if attachments else {}),
+             **({"html": html} if html else {})},
             headers={"Idempotency-Key": idempotency_key[:256]},
         )
 

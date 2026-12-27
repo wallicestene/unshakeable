@@ -39,6 +39,7 @@ def load_config(path: Path) -> tuple[Config, dict]:
         goals=raw.get("goals", Config.goals),
         templates={**DEFAULT_TEMPLATES, **raw.get("templates", {})},
         owner_address=(raw.get("owner_address") or None),
+        sweater=raw.get("sweater", "owner"),
         **{k: raw["limits"][k] for k in ("sender_hourly", "sender_daily", "global_hourly", "daily_budget_usd", "max_attachment_bytes")
            if k in raw.get("limits", {})},
     )
@@ -147,7 +148,9 @@ def send_digest(gate: Gate) -> dict:
     out = {"box_id": box_id, "forgotten": len(synced["forgotten"])}
     if gate.cfg.owner_address:
         key = AgentMail.idempotency_key("digest", day)
-        gate.mail.send(gate.cfg.owner_address, f"Your Unshakeable digest, {day}", text + f"\n\nIn your Box: https://app.box.com/file/{box_id}", key)
+        body = text + f"\n\nIn your Box: https://app.box.com/file/{box_id}"
+        gate.mail.send(gate.cfg.owner_address, f"Your Unshakeable digest, {day}", body, key,
+                       **gate.knit(body, "Your digest", to_owner=True))
         out["mailed"] = True
     gate.audit.append("digest", day=day, box_id=box_id, mailed=out.get("mailed", False))
     return out

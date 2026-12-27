@@ -25,10 +25,10 @@ class SendingMail(FakeMail):
         super().__init__(list(messages))
         self.sent, self.fail = [], False
 
-    def send(self, to, subject, text, idempotency_key, attachments=None):
+    def send(self, to, subject, text, idempotency_key, attachments=None, html=None):
         if self.fail:
             raise net.HTTPError(503, b"down", "send")
-        self.sent.append({"to": to, "subject": subject, "text": text, "key": idempotency_key, "attachments": attachments})
+        self.sent.append({"to": to, "subject": subject, "text": text, "key": idempotency_key, "attachments": attachments, "html": html})
         return {"message_id": f"sent-{len(self.sent)}"}
 
 

@@ -32,7 +32,7 @@ from typing import Any, Callable, Mapping, Optional
 from pydantic import TypeAdapter, ValidationError
 
 from . import agentmail as am
-from . import drafts, facts, mail, owner, policy
+from . import drafts, facts, mail, owner, policy, sweater
 from .audit import AuditLog
 from .box import Box, safe_filename
 from .memory import Memory, email_doc, file_doc
@@ -75,6 +75,9 @@ class Config:
     # The owner's own address. Authenticated mail from it is a command (owner.py), and the
     # digest goes to it. None: the owner uses the dashboard only.
     owner_address: Optional[str] = None
+    # Who gets the knitted HTML version of the agent's emails (sweater.py): "owner" (the
+    # owner's own mail), "everyone" (contacts' and strangers' replies too) or "off".
+    sweater: str = "owner"
 
 
 Plan = Callable[[dict], dict]
@@ -362,7 +365,7 @@ class Gate:
         if not to or to == policy.UNKNOWN_SENDER:  # the policy denies this already; belt and braces
             raise ValueError("no sender address")
         key = am.AgentMail.idempotency_key(row["agentmail_id"], "draft", _sha(text))
-        sent = self.mail.reply(row["agentmail_id"], to, text, idempotency_key=key)
+        sent = self.mail.reply(row["agentmail_id"], to, text, idempotency_key=key, **self.knit(text, f"A note from {self.cfg.owner}"))
         return {"draft": True, "sent": bool(sent), "chars": len(text)}
 
     def _file(self, a: FileAttachment) -> dict:
@@ -413,6 +416,12 @@ class Gate:
             subject=raw.get("subject") or "", text=text, who=row["contact"] or ("stranger" if row["sender"] else "unknown"),
             sender=row["sender"], category=rec.get("category", "other"), received=row["received_at"]))
 
+    def knit(self, text: str, title: str, to_owner: bool = False) -> dict:
+        """The HTML version of an email, when the owner wants this recipient to get one. Same words."""
+        if not sweater.wanted(self.cfg.sweater, to_owner):
+            return {}
+        return {"html": sweater.render(text, title, f"{self.cfg.owner}'s assistant")}
+
     def _reply(self, a: Reply) -> dict:
         row = self.store.message(a.msg)
         to = row["sender"]
@@ -420,7 +429,7 @@ class Gate:
             raise ValueError("no sender address")
         text = self.cfg.templates[a.template].format(owner=self.cfg.owner)
         key = am.AgentMail.idempotency_key(row["agentmail_id"], a.template)
-        sent = self.mail.reply(row["agentmail_id"], to, text, idempotency_key=key)
+        sent = self.mail.reply(row["agentmail_id"], to, text, idempotency_key=key, **self.knit(text, "Got it, thank you"))
         return {"template": a.template, "sent": bool(sent)}
 
 
@@ -438,7 +447,8 @@ class Gate:
                "content": base64.b64encode(data).decode()}
         text = self.cfg.templates.get("file_attached", DEFAULT_TEMPLATES["file_attached"]).format(owner=self.cfg.owner)
         key = am.AgentMail.idempotency_key(row["agentmail_id"], "send_file", a.file)
-        sent = self.mail.reply(row["agentmail_id"], row["sender"], text, idempotency_key=key, attachments=[att])
+        sent = self.mail.reply(row["agentmail_id"], row["sender"], text, idempotency_key=key, attachments=[att],
+                               **self.knit(text, "Your file, as asked"))
         return {"file": a.file, "sent": bool(sent), "bytes": len(data)}
 
 

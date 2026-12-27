@@ -46,7 +46,9 @@ TEXT = "Hi,\n\n{owner} asked me to send you this file: {name}.\n\n{owner}'s assi
 def _tell_owner(gate: "Gate", subject: str, lines: list[str], key: str) -> bool:
     if not lines or not gate.cfg.owner_address:
         return False
-    gate.mail.send(gate.cfg.owner_address, subject, "\n".join(lines), AgentMail.idempotency_key("outbox", key))
+    text = "\n".join(lines)
+    gate.mail.send(gate.cfg.owner_address, subject, text, AgentMail.idempotency_key("outbox", key),
+                   **gate.knit(text, subject, to_owner=True))
     return True
 
 
@@ -113,7 +115,9 @@ def sync(gate: "Gate", now: Optional[float] = None) -> dict:
                           "content": base64.b64encode(data).decode()}
             words = {"owner": gate.cfg.owner, "name": fname}
             try:
-                out = gate.mail.send(name, SUBJECT.format(**words), TEXT.format(**words), key, attachments=[attachment])
+                body = TEXT.format(**words)
+                out = gate.mail.send(name, SUBJECT.format(**words), body, key, attachments=[attachment],
+                                     **gate.knit(body, SUBJECT.format(**words)))
             except net.HTTPError as e:
                 gate.audit.append("outbox_failed", file=f"box:{box_id}", to=cid, error=f"{e.status}")
                 warn(f"outbox-failed:{box_id}:{sha1}", f"- Sending {fname} to {name} failed; I'll keep trying.")
