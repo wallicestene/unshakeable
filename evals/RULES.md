@@ -526,3 +526,25 @@ what Pinecone does for the agent.
   doesn't, both runs are reported and the scores are their mean.
 - **Cost:** none. Pinecone's free plan allows 500 rerank requests a month and refuses
   more rather than billing; this uses about 130. No model on OpenRouter is called.
+
+## Search measurement, second set: the reranking decision (added Dec 27, before it ran)
+
+Waweru's decision: "yes write the fresh questions". The first set couldn't make the
+reranking decision: dev was too easy (today's search got 19 of 20), and the rules forbid
+deciding on test. So a second, fresh set decides it.
+
+- **Written after the first set's results were seen.** To keep that from tilting the new
+  set, it has the first set's seven kinds of question in the same proportions as its test
+  split (exact ids 3, everyday wording 9, which-of-two 4, typos 3, across languages 3,
+  `send me` 5, vague 3: 30 questions), and every question is about a **new** document:
+  16 new fictional emails and files and 5 new Library files, added to the first set's 42
+  as distractors, in a namespace of their own (`eval-search-2`). No question or document
+  of the first set changes.
+- **Split:** all 30 are held out (`test2`). Nothing is tuned on them.
+- **The same four ways and the same scores** as the first set.
+- **The decision:** reranking goes into the agent if, on these 30, it gets at least 3 more
+  right first than today's search (the same 10% margin the first set asked of dev) and no
+  fewer in the top 3. Otherwise the agent keeps today's search, and the README says
+  reranking was measured and not adopted.
+- **Two runs**, as before. **Cost:** none; about 60 more of the free plan's 500 monthly
+  rerank requests.

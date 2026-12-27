@@ -9,5 +9,6 @@
   },
   "reader_template": "reader-main",
   "reader_checkpoint": "v1",
-  "planner_url": "http://plan--planner-main.sprite.internal/plan"
+  "planner_url": "http://plan--planner-main.sprite.internal/plan",
+  "sweater": "owner"
 }
