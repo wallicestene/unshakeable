@@ -3,7 +3,7 @@
 import json
 
 from evals import search
-from evals.search_corpus import QUESTIONS, documents, split
+from evals.search_corpus import QUESTIONS, QUESTIONS2, documents, documents2, split
 from unshakeable import net
 from unshakeable.memory import Memory
 
@@ -80,3 +80,30 @@ def test_the_decision_follows_the_rule():
     assert "Reranking goes into the agent." in table([True] * 12 + [False] * 8, [True] * 20)
     assert "The agent keeps today's search." in table([True] * 11 + [False] * 9, [True] * 20)
     assert "The agent keeps today's search." in table([True] * 14 + [False] * 6, [True] * 19 + [False])
+
+
+def test_the_second_set_asks_only_about_new_documents():
+    old = {d["_id"] for d in documents()}
+    docs = documents2()
+    ids = [d["_id"] for d in docs]
+    assert len(ids) == len(set(ids)) == 63 and old <= set(ids)
+    new = set(ids) - old
+    assert sorted(n for n, *_ in QUESTIONS2) == list(range(101, 131))
+    from collections import Counter
+    assert Counter(k for *_, k, _ in QUESTIONS2) == {"exact": 3, "wording": 9, "which-one": 4, "typo": 3,
+                                                       "languages": 3, "send-me": 5, "vague": 3}
+    for n, q, right, kind, files_only in QUESTIONS2:
+        assert right and right <= new, (n, right - new)
+
+
+def test_the_second_set_decides_on_test2_by_three():
+    def rows(way, firsts):
+        return [{"n": 100 + i, "split": "test2", "kind": "k", "question": "q", "way": way, "right": [], "ms": 1.0,
+                 "ids": [], "right_first": f, "right_top3": True, "rr": 1.0 if f else 0.0, "hidden_shown": 0}
+                for i, f in enumerate(firsts)]
+    base = [True] * 20 + [False] * 10
+    def table(rerank):
+        r = rows("hybrid", base) + rows("hybrid+rerank", rerank) + rows("words", base) + rows("meaning", base)
+        return search.table([r], "2")
+    assert "Reranking goes into the agent." in table([True] * 23 + [False] * 7)
+    assert "The agent keeps today's search." in table([True] * 22 + [False] * 8)

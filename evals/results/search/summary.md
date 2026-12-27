@@ -37,7 +37,7 @@
 | which-one | 3.0/5 | 4.0/5 | 3.0/5 | 5.0/5 |
 | wording | 8.0/12 | 11.0/12 | 9.0/12 | 12.0/12 |
 
-### The decision (on dev, as the rules fixed it)
+### The decision (on dev, as the rules fixed it: 2 or more right first, no fewer in the top 3)
 
 Rerank on dev: right first 20.0 vs 19.0 for today's search; top 3 20.0 vs 19.0. The agent keeps today's search.
 

@@ -204,3 +204,108 @@ QUESTIONS = [
 
 def split(number: int) -> str:
     return "dev" if number % 3 == 1 else "test"
+
+
+# ---- the second set (evals/RULES.md, "second set"): new documents, 30 fresh questions ------
+
+EMAILS2 = [
+    ("m31", "service@kitomotors.example", "stranger", "meeting", "2026-12-28", "Your car service is booked",
+     "Service for KDA 123X is booked for Friday 9 January at 08:00. Oil change and new brake pads, estimate KES 14,600.", []),
+    ("m32", "jane@acme.example", "c1", "document", "2027-01-05", "Logo files for the website",
+     "Here are the logo rules for the website build. Jane",
+     [("f32", "acme-logo-usage.pdf", "Unshakeable/Inbox/Documents",
+       "LOGO USAGE. Minimum width 120 px. Never stretch or recolour the logo. Use the white logo on dark backgrounds "
+       "and the green logo on light ones.")]),
+    ("m33", "sam@studiokito.example", "c2", "invoice", "2027-01-06", "Invoice SK-0093 for the January campaign",
+     "Attached is SK-0093, the first half of the campaign fee: KES 60,000, due 20 January. Sam",
+     [("f33", "SK-0093.pdf", "Unshakeable/Inbox/Invoices",
+       "STUDIO KITO. Invoice SK-0093. January 2027 campaign, first of two payments. Total KES 60,000. Due 20 January 2027.")]),
+    ("m34", "sam@studiokito.example", "c2", "other", "2027-01-08", "Campaign photos are ready",
+     "All 48 photos from the shoot are in the shared folder. Please pick your favourite 10 by Monday. Sam", []),
+    ("m35", "otieno.property@example.com", "stranger", "other", "2027-01-04", "Water tank cleaning on Saturday",
+     "The building's water tank will be cleaned on Saturday 10 January from 9 am to 1 pm. There will be no water during "
+     "that time. Mr. Otieno", []),
+    ("m36", "results@afya-clinic.example", "stranger", "other", "2027-01-07", "Your lab results are ready",
+     "Your blood test results from 5 January are ready. Collect them at reception or read them in the patient portal.", []),
+    ("m37", "ofisi@greenfield.example", "stranger", "meeting", "2027-01-06", "Mkutano wa wazazi",
+     "Mkutano wa wazazi na walimu utafanyika Jumanne tarehe 13 Januari saa kumi jioni katika ukumbi wa shule.", []),
+    ("m38", "kaka.mwangi@example.com", "c5", "other", "2027-01-02", "Pesa ya mbuzi",
+     "Nimetuma KES 8,000 kwa ajili ya mbuzi wa sherehe ya Jumamosi. Tafadhali thibitisha kama umepokea.", []),
+    ("m39", "tickets@savanna-air.example", "stranger", "other", "2026-12-31", "Schedule change for your flight SV219",
+     "Your return flight SV219 from Kisumu on 2 January now leaves at 19:25 instead of 18:10. Booking SVX4QK.", []),
+    ("m40", "receipts@dukamart.example", "stranger", "receipt", "2027-01-09", "Your receipt",
+     "Receipt 55-3310: cooking gas refill, 13 kg, KES 3,100, paid with M-Pesa. Thank you for shopping at Duka Mart.", []),
+    ("m41", "billing@mwangaza-power.example", "stranger", "invoice", "2027-01-05", "Your December electricity bill",
+     "Account 7781-220. Amount due KES 5,040. Please pay by 20 January using paybill 888880.",
+     [("f41", "mwangaza-bill-dec-2026.pdf", "Unshakeable/Inbox/Invoices",
+       "ELECTRICITY BILL. Mwangaza Power. Account 7781-220. Units used: 251 kWh. Amount due KES 5,040. Due 20 Jan 2027.")]),
+    ("m44", "bookings@harusi-events.example", "stranger", "invoice", "2027-01-04", "Quote for the wedding tent",
+     "A tent for 150 guests with chairs and lighting is KES 85,000. A 30% deposit holds the date.",
+     [("f44", "harusi-quote-HE-207.pdf", "Unshakeable/Inbox/Invoices",
+       "HARUSI EVENTS. Quote HE-207. Tent for 150 guests, chairs, lighting, set-up. KES 85,000. Deposit 30% to book.")]),
+]
+
+LIBRARY2 = [
+    ("9111", "tax-return-2025-acknowledgement.pdf", "Unshakeable/Library/Tax",
+     "Return acknowledgement receipt. Year of income 2025. Filed on 28 June 2026."),
+    ("9112", "house-inventory-14B.xlsx", "Unshakeable/Library", ""),
+    ("9113", "Amani-vaccination-card.pdf", "Unshakeable/Library",
+     "Vaccination card. Child: Amani. Measles booster due in March 2027."),
+    ("9114", "conference-talk-outline.md", "Unshakeable/Library/Travel",
+     "Talk outline for Kigali: why agents need a gate; a live demo; questions."),
+    ("9115", "home-router-notes.txt", "Unshakeable/Library",
+     "Router admin page 192.168.1.1. Network name Nyumbani-5G. Installed by Haraka Fibre, ticket 4471."),
+]
+
+
+def _build(emails, lib) -> list[dict]:
+    docs = []
+    for mid, sender, who, category, day, subject, text, atts in emails:
+        raw = {"subject": subject, "attachments": [{"filename": a[1]} for a in atts]}
+        docs.append(email_doc(mid, raw, text, who=who, sender=sender, record={"category": category}, received=_t(day)))
+        for ref, name, folder, extracted in atts:
+            docs.append(file_doc(ref, box_id=f"88{ref[1:]}", name=name, folder=folder, mid=mid, subject=subject,
+                                 text=extracted, who=who, sender=sender, category=category, received=_t(day)))
+    for box_id, name, path, words in lib:
+        f = {"id": box_id, "name": name, "path": path, "modified_at": "2026-12-01T10:00:00Z"}
+        docs.append(library.document(f, words))
+    return docs
+
+
+def documents2() -> list[dict]:
+    """The first set's 42 documents, as distractors, plus the 21 new ones."""
+    return documents() + _build(EMAILS2, LIBRARY2)
+
+
+QUESTIONS2 = [
+    (101, "SK-0093", {F(33), E(33)}, "exact", False),
+    (102, "HE-207", {F(44), E(44)}, "exact", False),
+    (103, "receipt 55-3310", {E(40)}, "exact", False),
+    (104, "when is my car service", {E(31)}, "wording", False),
+    (105, "how much will the brake pads cost", {E(31)}, "wording", False),
+    (106, "minimum logo width", {F(32)}, "wording", False),
+    (107, "first half of the campaign fee", {F(33), E(33)}, "wording", False),
+    (108, "when will there be no water in the building", {E(35)}, "wording", False),
+    (109, "are my blood test results ready", {E(36)}, "wording", False),
+    (110, "how many photos do I need to pick", {E(34)}, "wording", False),
+    (111, "how many guests does the tent fit", {F(44), E(44)}, "wording", False),
+    (112, "which logo goes on dark backgrounds", {F(32)}, "wording", False),
+    (113, "what time is my return flight now", {E(39)}, "which-one", False),
+    (114, "December electricity bill", {F(41), E(41)}, "which-one", False),
+    (115, "cooking gas receipt", {E(40)}, "which-one", False),
+    (116, "Sam's invoice", {F(33), E(33)}, "which-one", False),
+    (117, "lab reslts", {E(36)}, "typo", False),
+    (118, "weddng tent quot", {F(44), E(44)}, "typo", False),
+    (119, "car servise booking", {E(31)}, "typo", False),
+    (120, "parents meeting at school", {E(37)}, "languages", False),
+    (121, "mkutano wa wazazi", {E(37)}, "languages", False),
+    (122, "money for the goat", {E(38)}, "languages", False),
+    (123, "my tax return acknowledgement", {L("9111")}, "send-me", True),
+    (124, "house inventory", {L("9112")}, "send-me", True),
+    (125, "Amani's vaccination card", {L("9113")}, "send-me", True),
+    (126, "Kigali talk outline", {L("9114")}, "send-me", True),
+    (127, "router notes", {L("9115")}, "send-me", True),
+    (128, "anything happening at the flat this weekend", {E(35)}, "vague", False),
+    (129, "who sent me money", {E(38)}, "vague", False),
+    (130, "news from the doctor", {E(36)}, "vague", False),
+]
