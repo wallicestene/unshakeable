@@ -22,6 +22,7 @@ API_VERSION = "2026-10"
 NAMESPACE = "mail"
 MAX_TEXT = 20_000  # characters per document; Pinecone allows 100 KB per full-text field
 BATCH = 90  # Pinecone allows 96 documents per upsert when a field is embedded
+RERANK_MODEL = "bge-reranker-v2-m3"  # Pinecone-hosted; the free plan allows 500 rerank requests a month
 HIDDEN = ["attack", "spam"]  # left out of searches unless the owner asks for them
 # Library documents (the owner's own files in Box) live here too, with source "library";
 # see library.py.
@@ -99,8 +100,10 @@ class Memory:
             self._post(f"{self._docs}/delete", {"ids": ids[i:i + BATCH]})
         return len(ids)
 
-    def search(self, query: str, *, top_k: int = 5, kind: Optional[str] = None, include_hidden: bool = False) -> list[dict]:
-        """Hybrid search: exact words (BM25) and meaning (Pinecone's embedding), fused by rank."""
+    def search(self, query: str, *, top_k: int = 5, kind: Optional[str] = None, include_hidden: bool = False,
+               ways: tuple[str, ...] = ("text", "embed")) -> list[dict]:
+        """Hybrid search: exact words (BM25) and meaning (Pinecone's embedding), fused by rank.
+        `ways` can name just one of the two; the search measurement compares all three."""
         query = _clean(query, 2000)
         if not query:
             return []
@@ -109,19 +112,31 @@ class Memory:
             conditions.append({"category": {"$nin": HIDDEN}})
         if kind:
             conditions.append({"kind": {"$eq": kind}})
+        score_by = {"text": {"type": "text", "fields": ["title", "text"], "query": query},
+                    "embed": {"type": "embed", "fields": ["text"], "query": query}}
         body: dict[str, Any] = {
-            "score_by": [
-                {"type": "text", "fields": ["title", "text"], "query": query},
-                {"type": "embed", "fields": ["text"], "query": query},
-            ],
-            "fusion": {"type": "rrf"},
+            "score_by": [score_by[w] for w in ways],
             "top_k": max(1, min(int(top_k), 20)),
             "include_fields": RETURNED,
         }
+        if len(ways) > 1:
+            body["fusion"] = {"type": "rrf"}
         if conditions:
             body["filter"] = conditions[0] if len(conditions) == 1 else {"$and": conditions}
         out = self._post(f"{self._docs}/search", body)
         return [m for m in out.get("matches", []) if isinstance(m, dict)]
+
+    def rerank(self, query: str, matches: list[dict], model: str = RERANK_MODEL) -> list[dict]:
+        """Put matches in the order Pinecone's reranking model gives them for this question."""
+        if len(matches) < 2:
+            return list(matches)
+        out = self._post(f"{self.base}/rerank", {
+            "model": model, "query": _clean(query, 2000), "rank_fields": ["text"], "top_n": len(matches),
+            "return_documents": False, "parameters": {"truncate": "END"},
+            "documents": [{"id": str(m.get("_id")), "text": _clean(m.get("text"), 4000)} for m in matches],
+        })
+        order = [int(d["index"]) for d in out.get("data", []) if 0 <= int(d.get("index", -1)) < len(matches)]
+        return [matches[i] for i in order] + [m for i, m in enumerate(matches) if i not in set(order)]
 
 
 def email_doc(mid: str, raw: Mapping[str, Any], text: str, *, who: str, sender: Optional[str],

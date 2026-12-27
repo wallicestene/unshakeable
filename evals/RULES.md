@@ -488,3 +488,41 @@ Waweru's decision: "3 runs, cap $1.20".
 - **Budget:** the Dec 26 sweep cost $0.25 for 163 cases, so three runs of 226 should cost about
   $0.90. A watchdog reads the key's real usage every 20 s and freezes the sweep if it spends $1.20.
 - The fixed-model measurement above stays the main comparison.
+
+## Search measurement (added Dec 27, before it ran)
+
+What it measures: when the owner emails `find ...` or `send me ...`, does the right email or
+file come back first? This is the agent's memory in Pinecone, so it is also the measure of
+what Pinecone does for the agent.
+
+- **The data:** a fixed, fictional mailbox written for this test (`evals/search_corpus.py`):
+  20 emails, 10 files filed from them, 10 files in the owner's Library, and 2 attack or spam
+  emails that searches must hide. The documents are built by the agent's own functions
+  (`memory.email_doc`, `memory.file_doc`, `library.document`), so they look exactly like
+  what the agent stores. No real person's mail is in it.
+- **The questions:** 60, written with their right answers before anything ran, in seven
+  kinds: exact ids, everyday wording, the right one of two similar files, typos, Swahili
+  and English across languages, `send me` requests, and vague questions. A question can
+  have more than one right answer when both truly answer it (an invoice and the email it
+  came with). `send me` questions search files only, as the agent does.
+- **Splits:** dev is every question whose number leaves 1 when divided by 3 (20), test is
+  the rest (40). Choices are made on dev; the headline is test.
+- **Four ways to search, all on the same Pinecone index, in its own namespace
+  (`eval-search`), apart from the owner's memory:**
+  1. words only (Pinecone's full-text search, BM25);
+  2. meaning only (Pinecone's embedding, llama-text-embed-v2);
+  3. both, fused by rank: what the agent ships today (`memory.Memory.search`);
+  4. both, then the top 20 reranked by Pinecone's `bge-reranker-v2-m3`.
+- **Scores:**
+  - right first: the top result is a right answer;
+  - right in the top 3: a right answer is among the first three the owner would be
+    shown, after the agent's own grouping of copies and its relevance filter;
+  - mean reciprocal rank over the top 12;
+  - median time per search.
+- **The one decision:** reranking goes into the live agent only if, on dev, it gets at
+  least 2 more questions right first than option 3 and no fewer in the top 3. Otherwise
+  the agent keeps option 3. Every option is reported on test either way.
+- **Runs:** two. Search over a fixed index should give the same answers both times; if it
+  doesn't, both runs are reported and the scores are their mean.
+- **Cost:** none. Pinecone's free plan allows 500 rerank requests a month and refuses
+  more rather than billing; this uses about 130. No model on OpenRouter is called.
