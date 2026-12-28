@@ -123,6 +123,7 @@ daily mirror '7 0 * * *' mirror
 daily digest '30 4 * * *' digest
 daily library '*/15 * * * *' library-sync  # the owner's Box Library, indexed for find and send me
 daily outbox '*/5 * * * *' outbox  # files the owner drops in Unshakeable/Outbox/<contact> go to that contact
+daily cards '*/2 * * * *' cards    # held items as cards in Unshakeable/Waiting; the owner moves one into Approved or Declined
 
 say "done"
 fly sprites list -o "$ORG"

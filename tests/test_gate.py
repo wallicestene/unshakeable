@@ -41,7 +41,7 @@ class FakeMail:
 
 
 class FakeBox:
-    """Box as the tests see it. Like the real client, it won't hand out a Library or Outbox
+    """Box as the tests see it. Like the real client, it won't hand out one of the owner's
     folder for writing, and refuses any upload into one, so every test checks that rule."""
     def __init__(self):
         self.paths, self.uploads, self.sealed = {}, [], set()

@@ -5,11 +5,12 @@ including new versions of existing files. It refuses delete, share, collaborate,
 move, rename, copy and metadata. This client exposes no way to upload a new
 version: Unshakeable only ever adds new files.
 
-Two folders under the agent's root are the owner's alone: Library (documents the owner
-keeps for `send me`) and Outbox (files the owner wants sent to a contact). The agent
-reads them and never puts a file in them: `ensure_path` won't hand out their ids for
-writing, and every upload first asks Box where the folder sits and refuses one inside
-them, or anywhere outside the agent's root.
+Four folders under the agent's root are the owner's alone: Library (documents the owner
+keeps for `send me`), Outbox (files the owner wants sent to a contact), and Approved and
+Declined (where the owner moves a waiting card to decide it). The agent reads them and
+never puts a file in them: `ensure_path` won't hand out their ids for writing, and every
+upload first asks Box where the folder sits and refuses one inside them, or anywhere
+outside the agent's root.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from typing import Optional
 
 from . import net
 
-SEALED = frozenset({"library", "outbox"})  # top-level folders the agent reads and never writes into
+SEALED = frozenset({"library", "outbox", "approved", "declined"})  # top-level folders the agent reads and never writes into
 
 
 class SealedFolder(ValueError):
@@ -77,8 +78,8 @@ class Box:
             raise
 
     def ensure_path(self, root_id: str, parts: list[str], *, sealed: bool = False) -> str:
-        """The id of root/parts, creating folders as needed. A path into Library or Outbox
-        needs sealed=True: only the code that reads those folders asks for one."""
+        """The id of root/parts, creating folders as needed. A path into one of the
+        owner's folders needs sealed=True: only the code that reads them asks for one."""
         if parts and str(parts[0]).strip().lower() in SEALED and not sealed:
             raise SealedFolder(f"{parts[0]} is the owner's folder; the agent doesn't write into it")
         folder = root_id
@@ -87,7 +88,7 @@ class Box:
         return folder
 
     def check_writable(self, folder_id: str) -> None:
-        """Refuse a folder outside the agent's root, or inside Library or Outbox. Asks Box
+        """Refuse a folder outside the agent's root, or inside one of the owner's. Asks Box
         where the folder really is, so a stale or planted id can't get around it."""
         if self.root is None:
             return

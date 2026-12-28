@@ -57,6 +57,10 @@ CREATE TABLE IF NOT EXISTS outbox (
   size INTEGER, status TEXT NOT NULL, detail TEXT, at REAL NOT NULL, PRIMARY KEY (box_id, sha1)
 );
 CREATE TABLE IF NOT EXISTS warned (key TEXT PRIMARY KEY, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS cards (
+  num INTEGER PRIMARY KEY, box_id TEXT UNIQUE NOT NULL, sha1 TEXT NOT NULL, made_at REAL NOT NULL,
+  decided TEXT, decided_at REAL
+);
 """
 
 
@@ -277,6 +281,25 @@ class Store:
         if contact is not None:
             q, args = q + " AND contact = ?", args + [contact]
         return list(self.db.execute(q + " ORDER BY at", args))
+
+    # ---- cards: held actions shown in the owner's Box (cards.py) ----
+
+    def card(self, num: int) -> Optional[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM cards WHERE num = ?", (num,)).fetchone()
+
+    def card_by_box(self, box_id: str) -> Optional[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM cards WHERE box_id = ?", (str(box_id),)).fetchone()
+
+    def card_put(self, num: int, box_id: str, sha1: str, at: Optional[float] = None) -> None:
+        self.db.execute("INSERT INTO cards (num, box_id, sha1, made_at) VALUES (?, ?, ?, ?)",
+                        (num, str(box_id), sha1, at or time.time()))
+
+    def card_decided(self, num: int, how: str, at: Optional[float] = None) -> None:
+        self.db.execute("UPDATE cards SET decided = ?, decided_at = ? WHERE num = ? AND decided IS NULL",
+                        (how, at or time.time(), num))
+
+    def cards(self, made_since: float = 0.0) -> list[sqlite3.Row]:
+        return list(self.db.execute("SELECT * FROM cards WHERE made_at >= ? ORDER BY num", (made_since,)))
 
     def warn_once(self, key: str) -> bool:
         """True the first time a key is seen, so one problem is told to the owner once."""

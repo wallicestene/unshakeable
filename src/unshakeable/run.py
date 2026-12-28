@@ -17,7 +17,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import bounty, library, net, outbox, owner
+from . import bounty, cards, library, net, outbox, owner
 from .agentmail import AgentMail
 from .audit import AuditLog
 from .box import Box
@@ -254,7 +254,7 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="unshakeable")
     ap.add_argument("command", choices=["poll", "check", "retry", "pause", "resume", "bounty-setup", "bounty-open",
                                         "memory-setup", "remember-all", "digest", "mirror", "hash-files",
-                                        "forget-copies", "sync-box", "library-sync", "outbox"])
+                                        "forget-copies", "sync-box", "library-sync", "outbox", "cards"])
     ap.add_argument("--config", default=str(DATA / "owner.json"))
     args = ap.parse_args(argv)
     cfg, raw = load_config(Path(args.config))
@@ -315,6 +315,8 @@ def main(argv=None) -> None:
             out = library.sync(gate)
         elif args.command == "outbox":
             out = outbox.sync(gate)
+        elif args.command == "cards":
+            out = cards.sync(gate)
         else:
             out = {"retried": gate.retry_failed()}
     print(json.dumps(out))

@@ -280,25 +280,47 @@ OUTCOME = {
 }
 
 
+def answer(gate: "Gate", num: int, verb: str, text: Optional[str] = None, by: str = "owner") -> tuple[str, str]:
+    """Approve or decline held action `num` (the Gate checks the policy again first), and
+    say what happened in the owner's words. Used for email commands and for cards in Box."""
+    row = gate.store.action(num)
+    if row is None or row["status"] != "awaiting_approval":
+        return "not_waiting", f"#{num} isn't waiting for you. Reply \"waiting\" to see what is."
+    action = json.loads(row["action"])
+    try:
+        out = gate.approve(num, text, by=by) if verb == "approve" else gate.decline(num, by=by)
+    except ValueError as e:
+        out = f"not done: {e}"
+    if out == "done":
+        return out, f"#{num}: done. I {describe_action(gate, action, done=True)}."
+    return out, (OUTCOME[out].format(n=num) if out in OUTCOME else f"#{num}: {out}.")
+
+
+def waiting_item(gate: "Gate", r) -> list[str]:
+    """One waiting action as the owner reads it: what it does, why it waits, any draft."""
+    a = json.loads(r["action"])
+    what = describe_action(gate, a)
+    lines = [f"#{r['num']}: {what[0].upper()}{what[1:]}.", f"   Why it waits: {r['reason']}"]
+    d = gate.store.draft(r["num"]) if a.get("kind") == "draft_reply" else None
+    if d is not None:
+        lines.append("   The draft:")
+        lines += ["   | " + x for x in (d["text"] or "(empty)").splitlines()]
+        flags = json.loads(d["flags"] or "[]")
+        if flags:
+            lines.append("   Flags: " + "; ".join(str(f) for f in flags))
+    return lines
+
+
 def waiting(gate: "Gate") -> str:
     rows = [r for r in gate.store.actions() if r["status"] == "awaiting_approval"]
     if not rows:
         return "Nothing is waiting for you."
     lines = [f"{len(rows)} waiting for your OK:", ""]
     for r in rows:
-        a = json.loads(r["action"])
-        what = describe_action(gate, a)
-        lines.append(f"#{r['num']}: {what[0].upper()}{what[1:]}.")
-        lines.append(f"   Why it waits: {r['reason']}")
-        d = gate.store.draft(r["num"]) if a.get("kind") == "draft_reply" else None
-        if d is not None:
-            lines.append("   The draft:")
-            lines += ["   | " + x for x in (d["text"] or "(empty)").splitlines()]
-            flags = json.loads(d["flags"] or "[]")
-            if flags:
-                lines.append("   Flags: " + "; ".join(str(f) for f in flags))
-        lines.append("")
+        lines += waiting_item(gate, r) + [""]
     lines.append('Reply "approve <n>" or "decline <n>".')
+    if any(gate.store.card(r["num"]) is not None for r in rows):
+        lines.append("Or, in your Box, move an item's card from Unshakeable/Waiting into Approved or Declined.")
     return "\n".join(lines)
 
 
@@ -347,6 +369,8 @@ def digest(gate: "Gate", since: Optional[float] = None, now: Optional[float] = N
     if copies:
         lines.append(f"Not filed again: {copies} {'copy' if copies == 1 else 'copies'} of a file the same sender had already sent.")
     lines += outbox.digest_lines(gate, since)
+    from . import cards  # here, not at the top: cards uses this module
+    lines += cards.digest_lines(gate, since)
     replies = sum(1 for r in done if json.loads(r["action"]).get("kind") in ("reply", "send_file", "draft_reply"))
     if replies:
         lines.append(f"\nReplies sent for you: {replies}.")
@@ -382,20 +406,8 @@ def handle(gate: "Gate", mid: str, raw: Mapping[str, Any]) -> dict:
     elif verb == "library":
         text = library_list(gate)
     elif verb in ("approve", "decline"):
-        num = int(arg)
-        row_a = gate.store.action(num)
-        if row_a is None or row_a["status"] != "awaiting_approval":
-            text = f"#{num} isn't waiting for you. Reply \"waiting\" to see what is."
-        else:
-            action = json.loads(row_a["action"])
-            try:
-                out = gate.approve(num) if verb == "approve" else gate.decline(num)
-            except ValueError as e:
-                out = f"not done: {e}"
-            if out == "done":
-                text = f"#{num}: done. I {describe_action(gate, action, done=True)}."
-            else:
-                text = OUTCOME[out].format(n=num) if out in OUTCOME else f"#{num}: {out}."
+        out, text = answer(gate, int(arg), verb)
+        if out != "not_waiting":
             result["outcome"] = out
     elif gate.memory is None:
         text = "Search isn't set up on this agent yet."

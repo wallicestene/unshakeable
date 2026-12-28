@@ -207,9 +207,10 @@ def test_reading_mail_never_sends_from_the_outbox(tmp_path, monkeypatch):
     assert b.uploads  # the invoice was filed, in the Inbox
 
 
-def test_only_the_library_and_outbox_code_may_ask_for_a_sealed_folder():
-    """Every ensure_path(..., sealed=True) in the code is in library.py or outbox.py, and
-    neither of those ever uploads."""
+def test_only_the_code_that_reads_the_owners_folders_may_ask_for_one():
+    """Every ensure_path(..., sealed=True) in the code is in library.py, outbox.py or
+    cards.py. The first two never upload; cards.py uploads only into its Waiting folder,
+    which it gets without sealed=True."""
     src = pathlib.Path(boxmod.__file__).parent
     for path in sorted(src.glob("*.py")):
         tree = ast.parse(path.read_text())
@@ -218,9 +219,16 @@ def test_only_the_library_and_outbox_code_may_ask_for_a_sealed_folder():
                 continue
             sealed = any(k.arg == "sealed" for k in node.keywords)
             if node.func.attr == "ensure_path" and sealed:
-                assert path.name in ("library.py", "outbox.py"), path.name
+                assert path.name in ("library.py", "outbox.py", "cards.py"), path.name
             if path.name in ("library.py", "outbox.py"):
                 assert node.func.attr not in ("upload_new", "upload_named"), path.name
+            if path.name == "cards.py" and node.func.attr in ("upload_new", "upload_named"):
+                assert isinstance(node.args[0], ast.Name) and node.args[0].id == "waiting_id"
+    tree = ast.parse((src / "cards.py").read_text())
+    sources = [n.value for n in ast.walk(tree) if isinstance(n, ast.Assign)
+               and any(isinstance(t, ast.Name) and t.id == "waiting_id" for t in n.targets)]
+    assert len(sources) == 1 and sources[0].func.attr == "ensure_path"
+    assert not any(k.arg == "sealed" for k in sources[0].keywords)
 
 
 # ---- the real Box client enforces it -------------------------------------------------------

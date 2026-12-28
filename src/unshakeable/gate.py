@@ -298,12 +298,13 @@ class Gate:
         self.audit.append("drafted", msg=mid, was=num, chars=len(text), sha256=_sha(text), flags=flags, error=error, usage=usage)
         self.store.add_spend((usage or {}).get("cost_usd"))
 
-    def approve(self, num: int, text: Optional[str] = None) -> str:
+    def approve(self, num: int, text: Optional[str] = None, by: str = "owner") -> str:
         """The owner approves a held action. The policy is checked again first: an action
         that would now be refused stays refused, and nothing refused can be approved.
 
         For a draft reply, `text` is what the owner chose to send: the draft as written, or
-        their edit of it. Without it, the stored draft is sent."""
+        their edit of it. Without it, the stored draft is sent. `by` only says where the
+        decision came from (email, dashboard or a card in Box), for the audit log."""
         row = self._held(num)
         action = _ACTION.validate_json(row["action"])
         d = policy.check(action, self.store.context(), trigger=row["trigger"])
@@ -322,7 +323,7 @@ class Gate:
             edited = final != drafts.clean(written, drafts.MAX_OWNER_CHARS)
         self.store.finish_action(num, "running", None)
         extra = {} if final is None else {"sha256": _sha(final), "edited": edited, "chars": len(final)}
-        self.audit.append("approved", trigger=row["trigger"], action=a, was=num, by="owner", **extra)
+        self.audit.append("approved", trigger=row["trigger"], action=a, was=num, by=by, **extra)
         try:
             result = self._send_draft(action, final) if final is not None else self.execute(action, row["trigger"])
         except Exception as e:
@@ -333,10 +334,10 @@ class Gate:
         self.audit.append("done", trigger=row["trigger"], action=a, result=result, was=num)
         return "done"
 
-    def decline(self, num: int) -> str:
+    def decline(self, num: int, by: str = "owner") -> str:
         row = self._held(num)
         self.store.finish_action(num, "declined", None)
-        self.audit.append("declined", trigger=row["trigger"], action=json.loads(row["action"]), was=num, by="owner")
+        self.audit.append("declined", trigger=row["trigger"], action=json.loads(row["action"]), was=num, by=by)
         return "declined"
 
     def _held(self, num: int):
