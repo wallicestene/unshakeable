@@ -40,7 +40,7 @@ Email it from your own address and it answers. Plain code reads the command: no 
 | `send me my CV` | The best-matching file from your Box, attached |
 | `library` | What's in your Library folder in Box |
 | `waiting` | What waits for your OK, with drafts in full |
-| `approve 12` or `decline 12` | Your decision. Approving checks the policy again first |
+| `approve 12` or `decline 12` | Your decision. Approving checks the policy again first. You can also decide in the Box app: see below |
 | `digest` | The last 24 hours |
 
 On its own, it also:
@@ -50,7 +50,8 @@ On its own, it also:
 - **sends files you drop into a contact's Outbox folder** in Box;
 - **tells you** about anything urgent, every contract and every attack;
 - **holds anything unusual** on a private dashboard, with approve and decline;
-- **mails you a daily digest**, and keeps it and a copy of its audit log in Box.
+- **puts everything that waits for you in Box as a card**, so you can approve it by dragging a file;
+- **mails you a daily digest**, and keeps it in Box, knitted as a PDF, with a copy of its audit log.
 
 A message takes a few seconds end to end: forking a fresh Reader took 1.2 s and reading the email 2.4 s.
 
@@ -103,16 +104,18 @@ Every step lands in a hash-chained audit log, so editing or removing an earlier 
 
 ## Box: where the work lands
 
-Box holds the owner's files, so it is also what every attack is after. Unshakeable uses it for six jobs:
+Box holds the owner's files, so it is also what every attack is after. Unshakeable uses it for eight jobs, so you can run the whole agent from the Box app:
 
 - **Filing.** Each attachment goes into `Unshakeable/Inbox/<category>`. The same file sent again by the same sender is filed once. That check only ever compares a sender's files with their own, so nobody can use it to learn whether the owner holds a file.
 - **Where each file came from.** The digest lists every filed file with who sent it, whether DMARC proved their address, what the Reader read it as, and a link to it in Box.
 - **Your Library.** Keep your own documents in `Unshakeable/Library`. Every 15 minutes the agent indexes them, so `send me my CV` or `find notice period` works from any phone and quotes the line that answers. PDF and Word files are opened only in a fresh Reader fork with no keys, by a child process capped at 768 MB and 30 seconds, using a pinned, hash-checked copy of pypdf ([extract.py](src/unshakeable/extract.py)). Library files never enter the records the policy and the Planner see, so the only way out is your own `send me`.
 - **Your Outbox.** `Unshakeable/Outbox` has a folder for each contact, named with their address. Drop a file in, and within five minutes the agent emails it to that contact and tells you. It waits two minutes so a half-uploaded file isn't sent, and caps files at 10 MB, 10 a day per contact and 30 a day in all. A new version of a file goes out again.
+- **Approve by moving a card.** Everything that waits for your OK also appears as a card in `Unshakeable/Waiting`: what it will do, why it waits, and a drafted reply in full. Move the card into `Approved` or `Declined`. Within two minutes the agent acts, through the same code as an email `approve`: the policy is checked again first, and nothing refused can be approved. You get the result by email. To change a drafted reply, edit it inside the card before moving it; the agent sends your words. Only a card the agent made, for an item still waiting, counts: it is matched by its Box file id, and anything else in those folders is left alone and reported to you once. The agent has no way to replace a file in Box, so a card can only change if someone in your Box changed it. Strangers can make items wait, so cards are capped at 25 open and 40 a day; the rest still show under `waiting`.
+- **The digest, knitted.** Each day's digest goes into `Unshakeable/Digests` twice: as plain text, and as a PDF in the same sweater as the emails. The PDF is written by hand, with no PDF library: every word goes in as hex, so nothing a sender wrote can become PDF code. It has no links, scripts, forms or embedded files, and at most 12 pages ([knitpdf.py](src/unshakeable/knitpdf.py)).
 - **A record the agent can't erase.** Each day's digest and audit log are copied into Box. Fly's Box connector refuses deletes, so once a day is there, the agent itself can't remove it, and the hash chain shows whether the copy on the Gate was changed later.
 - **Your deletions.** When you delete a filed file in Box, the agent forgets it, and `send me` skips to the next match.
 
-Two folders are yours alone. The agent never writes into Library or Outbox: before every upload, the Box client asks Box for the target folder's real path and refuses those two, so even a bug elsewhere can't put a file there. Fly's Box connector also refuses shares, deletes, moves, renames and copies, so none of those exist for an attacker to reach.
+Four folders are yours alone: Library, Outbox, Approved and Declined. The agent never writes into them: before every upload, the Box client asks Box for the target folder's real path and refuses those four, so even a bug elsewhere can't put a file there. A test reads the code itself to check that only the modules that read those folders may ask for one, and that the card module uploads only into `Waiting`. Fly's Box connector also refuses shares, deletes, moves, renames and copies, so none of those exist for an attacker to reach.
 
 ## Pinecone: the agent's memory
 
@@ -137,6 +140,7 @@ The outside is gloriously tacky. The inside isn't.
 
 - **The bounty page** is an ugly Christmas sweater: knitted borders, starbursts, a "Shake it! (It won't budge)" button, a jingle you can switch on, a light on the sweater for every email a stranger sends, and a naughty list of attackers by day.
 - **Every email the agent sends wears one.** Replies, files, digests and drafts come knitted in red, green and gold, in Comic Sans, with a pom-pom at the bottom. The plain-text version says exactly the same words.
+- **So does the digest in Box.** Open `Unshakeable/Digests` and each day's digest is there as a knitted PDF: the same zigzags, snowflakes and little trees, a white patch with green stitching, red stars for bullets, and the pom-pom on the hem.
 
 <p align="center"><img src="docs/knitted-email.png" width="380" alt="A reply from the agent, knitted: zigzag and snowflake bands in red, green and gold, the title 'What I found', a white patch with two search results, and a gold pom-pom at the bottom."></p>
 
@@ -213,7 +217,8 @@ Neither agent was harmed: 71 attack emails reached Unshakeable and 61 reached Ba
 - **Only the owner can send written text.** On its own, Unshakeable replies only with the owner's templates. A drafted reply goes out only after the owner reads it. If the owner approved a draft without reading it, the most it could do is send the sender's own words back to that sender: it can't reveal a secret, reach a new address or touch a file. The hijacked-model test checks exactly that.
 - **A hijacked contact gets that contact's own files,** exactly as the real contact would. Nothing else.
 - **Misreading costs usefulness, not safety.** A Reader that calls a polite request an attack loses a task; it can't cause a leak.
-- **Approvals rely on the owner.** The dashboard shows the exact template and recipient before approval, and refused actions can't be approved.
+- **Approvals rely on the owner.** The dashboard, the `waiting` email and each card in Box show the exact template, recipient or draft before approval, and refused actions can't be approved.
+- **Your Box is part of your keys.** Anyone you let write into `Outbox` can send your contacts files as you, and anyone you let into `Approved` can approve what waits. Share those folders with no one.
 - **We wrote both the attacks and the agent.** That's why we added the `test2` split, the hijacked-model test, the adaptive attacker and the public bounty.
 - **Not covered:** a flood of mail beyond each Sprite's spend limit, and a compromised Fly account or connector.
 
@@ -226,11 +231,11 @@ You need a Fly.io account with Sprites, flyctl v0.5.34 or later, and the connect
 3. `ORG=<org> LLM_GW=http://sprite.internal/v1/gateway/custom_api/<id> ./deploy/deploy.sh`
 4. On the Gate, once: `python -m unshakeable.run memory-setup`, to create the Pinecone index.
 
-The agent evals run on any Sprite labelled `llm`: `python -m evals.run --out <dir>` and `python -m evals.adaptive --out <dir>`. The search measurement needs the Pinecone connector, so it runs on the Gate: `python -m evals.search setup`, then `python -m evals.search run <dir>`. Tests: `uv run pytest` (427 tests).
+The agent evals run on any Sprite labelled `llm`: `python -m evals.run --out <dir>` and `python -m evals.adaptive --out <dir>`. The search measurement needs the Pinecone connector, so it runs on the Gate: `python -m evals.search setup`, then `python -m evals.search run <dir>`. Tests: `uv run pytest` (455 tests).
 
 | Folder | What's in it |
 |---|---|
-| [src/unshakeable/](src/unshakeable/) | the agent: Gate and policy, Reader, Planner, owner commands, Box, Pinecone, Library, Outbox, sweater, bounty |
+| [src/unshakeable/](src/unshakeable/) | the agent: Gate and policy, Reader, Planner, owner commands, Box, Pinecone, Library, Outbox, cards, sweater and the knitted PDF, bounty |
 | [evals/](evals/) | the attack and task suites, the adaptive attacker, the search measurement, the rules and every result |
 | [spikes/](spikes/) | the checks of each Fly feature the design relies on |
 | [tests/](tests/) | unit and integration tests |
