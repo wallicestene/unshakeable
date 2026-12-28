@@ -65,12 +65,16 @@ def _studs() -> list[str]:
     return ["G" * COLS, "".join("Y" if x % 4 == 1 else "G" for x in range(COLS)), "G" * COLS]
 
 
-def band(top: bool = True) -> str:
+def band_rows(top: bool = True) -> list[str]:
+    """The knit as rows of colour letters, top band or bottom band. The HTML and the PDF draw the same rows."""
     zig = _zigzag()
     if top:
-        rows = zig + _studs()  + ["R" * COLS] + _motifs() + ["R" * COLS] + _studs() + zig[::-1]
-    else:
-        rows = _studs() + zig[::-1]
+        return zig + _studs() + ["R" * COLS] + _motifs() + ["R" * COLS] + _studs() + zig[::-1]
+    return _studs() + zig[::-1]
+
+
+def band(top: bool = True) -> str:
+    rows = band_rows(top)
     head = "".join(f'<td width="{CELL}" style="font-size:0;line-height:0;"></td>' for _ in range(COLS))
     return (f'<table role="presentation" width="{COLS * CELL}" cellpadding="0" cellspacing="0" border="0" '
             f'style="border-collapse:collapse;table-layout:fixed;">'

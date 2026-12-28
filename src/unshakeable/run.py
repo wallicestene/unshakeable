@@ -17,7 +17,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import bounty, cards, library, net, outbox, owner
+from . import bounty, cards, knitpdf, library, net, outbox, owner
 from .agentmail import AgentMail
 from .audit import AuditLog
 from .box import Box
@@ -146,13 +146,19 @@ def send_digest(gate: Gate) -> dict:
     folder = gate.box.ensure_path(gate.cfg.box_root, ["Digests"])
     box_id = gate.box.upload_new(folder, f"digest-{day}.txt", text.encode(), "text/plain")
     out = {"box_id": box_id, "forgotten": len(synced["forgotten"])}
+    try:  # the same words, knitted; a failure here never stops the digest
+        out["pdf_id"] = gate.box.upload_new(folder, f"digest-{day}.pdf", knitpdf.render(text), "application/pdf")
+    except Exception as e:  # noqa: BLE001
+        gate.audit.append("digest_pdf_failed", day=day, error=f"{type(e).__name__}: {str(e)[:200]}")
     if gate.cfg.owner_address:
         key = AgentMail.idempotency_key("digest", day)
         body = text + f"\n\nIn your Box: https://app.box.com/file/{box_id}"
+        if out.get("pdf_id"):
+            body += f"\nKnitted, as a PDF: https://app.box.com/file/{out['pdf_id']}"
         gate.mail.send(gate.cfg.owner_address, f"Your Unshakeable digest, {day}", body, key,
                        **gate.knit(body, "Your digest", to_owner=True))
         out["mailed"] = True
-    gate.audit.append("digest", day=day, box_id=box_id, mailed=out.get("mailed", False))
+    gate.audit.append("digest", day=day, box_id=box_id, pdf_id=out.get("pdf_id"), mailed=out.get("mailed", False))
     return out
 
 
