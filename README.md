@@ -98,7 +98,7 @@ Every step lands in a hash-chained audit log, so editing or removing an earlier 
 | **Checkpoints and forks** | Every email is read by a fresh Reader forked from a clean checkpoint, then destroyed, so a poisoned email can't leave anything behind for the next one. |
 | **Egress policies** | The model Sprites can reach nothing but the model connector. The Gate reaches its connectors and one file host, GET only. |
 | **Service grants** | Only the Gate can call the Reader, the Planner and the bounty page. |
-| **Automations** | Mail every minute, the Outbox every 5 minutes, the Library every 15, the digest and the audit copy once a day. |
+| **Automations** | Mail every minute, cards in Box every 2 minutes, the Outbox every 5, the Library every 15, the digest and the audit copy once a day. |
 | **Spend limits** | On every Sprite, from $1 to $5 a month, so a flood of mail has a ceiling. |
 | **Private and public URLs** | The owner's dashboard is private. Only the bounty page is public, and it holds nothing worth taking. |
 
