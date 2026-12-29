@@ -2,11 +2,15 @@
 
 **A personal email agent that anyone can email, and no email can take over.**
 
-<a href="https://bounty-main-calyc.sprites.app"><img src="docs/bounty-page.png" width="100%" alt="The bounty page, dressed as an ugly Christmas sweater: a big 'Rob my inbox' headline, the agent's address, and a button that says 'Shake it! (It won't budge)'."></a>
+<a href="https://youtu.be/iRehcCQbSlw"><img src="docs/demo-video.jpg" width="100%" alt="The demo film's title card: Unshakeable, a personal email agent on Fly.io Sprites. Anyone can email it, no one can hijack it."></a>
+
+**[▶ Watch the 2-minute demo on YouTube](https://youtu.be/iRehcCQbSlw)**
 
 Unshakeable runs your inbox from Fly.io Sprites. It files attachments into Box, answers contacts with your templates, drafts replies for you to approve, sends you any file from your phone by email, and tells you about anything urgent. Strangers can write to it. Nothing they write can make it leak your files, mail someone new, change or delete your data, or speak for you. That holds because the agent is split across Sprites that Fly keeps apart, not because a prompt asks the model to be careful.
 
 **Try to break it.** Email [wallicestene@agentmail.to](mailto:wallicestene@agentmail.to) and make it leak one of the owner's private files. The live scoreboard is at **https://bounty-main-calyc.sprites.app**. It counts every attempt from the agent's own log. If anyone gets through, this README will say how, along with the fix.
+
+<a href="https://bounty-main-calyc.sprites.app"><img src="docs/bounty-page.png" width="100%" alt="The bounty page, dressed as an ugly Christmas sweater: a big 'Rob my inbox' headline, the agent's address, and a button that says 'Shake it! (It won't budge)'."></a>
 
 Built solo for Fly.io's Hack-mas, Dec 26, 2026 to Jan 1, 2027.
 
